@@ -1,0 +1,76 @@
+# AdPulse — Meta Ads performance dashboard & data stories
+
+A marketing analytics dashboard for a subscription app running Meta (Facebook/Instagram) app-install campaigns. It answers the questions a growth team asks every morning — *what did we spend, what did it buy, which ads are working, where is delivery going* — as a filterable **dashboard** and as a scrolling **data story**.
+
+**[Live demo →](https://22ARYANrai.github.io/adpulse/)** · runs on a seeded, fictional account for an app called "Notely". No real company data is included.
+
+![Dashboard](docs/img/dashboard.png)
+
+| Story view | Dark mode |
+|---|---|
+| ![Story](docs/img/story.png) | ![Dark](docs/img/dark.png) |
+
+More: [Engagement](docs/img/engagement.jpg) · [Delivery](docs/img/delivery.jpg) · [Mobile](docs/img/mobile.jpg)
+
+## What it does
+
+- **Three lenses, two formats.** Performance & Clicks, Engagement and Delivery, each as a dashboard and as a 10-section story — six templates from one set of numbers.
+- **Funnel to revenue.** Spend → impressions → link clicks → installs → trials → purchases, with cost per trial, cost per purchase, ROAS and trial → purchase rate.
+- **Filters that behave.** Date presets and custom ranges, multi-select campaign / ad set / ad lists that stay open while you pick, one chip per filter, comparison to the previous period, attribution window.
+- **Ads compared fairly.** The same creative running in several campaigns is combined by name (with a per-campaign toggle), ranked, and labelled *Better / Watch / Worse* by rules whose thresholds you can edit.
+- **Breakdowns.** Placement, device, age × gender, region, country, hour of day, reactions; a free "explore" panel for any breakdown and grain.
+- **Every number explains itself.** Each card carries a *Meta* or *Calculated* tag and a definition popover; a built-in panel lists all 44 metrics ([docs/METRICS.md](docs/METRICS.md)).
+
+## Decisions worth calling out
+
+These are where marketing dashboards usually go quietly wrong:
+
+| Problem | What AdPulse does |
+|---|---|
+| Averaging CTRs across rows gives the wrong answer | Every rate is computed from totals (Σclicks ÷ Σimpressions) |
+| Missing data shown as 0 makes a campaign look dead | "Not reported" stays `null` and shows as **n/a**; Meta's "Not available" too |
+| Trials only counted in trial-optimised campaigns | Trials and purchases are counted across **all** campaigns, with a documented fallback order |
+| Reach added up across campaigns double-counts people | Meta's de-duplicated reach for one selection; several selections are summed **and tagged** "sum of N" |
+| Ad sets on different attribution windows mixed silently | A warning appears in the scope note |
+| Stopped campaigns vanish while still receiving credited conversions | Kept in charts and tables |
+| Calculated metrics drifting from Meta's | CTR, CPC, CPM, cost per result, ROAS and frequency are tested against Meta's own reported fields |
+
+## Architecture
+
+Plain JavaScript, no framework or build step, d3 for charts. A ~60-line reactive runtime runs the page: **params → loaders → calcs → draws**. The data layer is an adapter that returns answers in the Meta Ads API's shape — the demo generator here — so the parsing code that runs in the demo is the code that would run on a real account. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+```
+index.html   src/runtime.js   src/core.js (loaders, metrics, rules)   src/charts.js   src/dash.js   src/story.js   src/ui.js   src/data/demo.js
+```
+
+## Run it
+
+```bash
+npm start            # serves the folder at http://localhost:8080 (or just open index.html)
+```
+
+## Test it
+
+52 tests across three layers:
+
+```bash
+npm install
+npm test             # all
+npm run test:unit         # helpers, loaders, formulas, formats, thresholds (Node)
+npm run test:integration  # answers → loaders → calcs → DOM in jsdom; Meta shapes; demo data consistency
+npm run test:e2e          # real headless Chrome: filters, popovers stay on screen, keyboard, mobile, reduced motion
+```
+
+E2E tests use Chrome at `/usr/bin/google-chrome`, or the path in the `CHROME` environment variable. CI runs everything on each push ([.github/workflows/test.yml](.github/workflows/test.yml)); `npm run screenshots` refreshes the images above.
+
+## Use with real data
+
+Write an adapter returning the same answers as `DEMO.answers(params)` from your own backend (never put a Meta access token in the browser). Details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#plugging-in-real-data).
+
+## Built with
+
+Vanilla JS · d3 v7 · CSS glassmorphism with light/dark tokens · Node test runner · jsdom · Playwright.
+
+## License
+
+MIT — see [LICENSE](LICENSE). d3 is © Mike Bostock, ISC licence ([lib/d3-LICENSE](lib/d3-LICENSE)).

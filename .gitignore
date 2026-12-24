@@ -1,0 +1,3 @@
+node_modules/
+tests/e2e/page.html
+tests/e2e/*.png
