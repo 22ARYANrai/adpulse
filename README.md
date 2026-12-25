@@ -14,12 +14,12 @@ More: [Engagement](docs/img/engagement.jpg) · [Delivery](docs/img/delivery.jpg)
 
 ## What it does
 
-- **Starts with what to do.** Each dashboard lists up to three suggestions (scale, review, check after install, cheaper placements…), each showing the rule and the numbers behind it.
+- **Starts with what to do.** Each dashboard lists up to three suggestions (costly campaigns, ads to scale or review, cheaper placements…), only for what is delivering now, each showing the rule and the numbers behind it.
 - **Three lenses, two formats.** Performance & Clicks, Engagement and Delivery, each as a dashboard and as a 10-section story — six templates from one set of numbers.
 - **Funnel to revenue.** Spend → impressions → link clicks → installs → trials → purchases, with cost per trial, cost per purchase, ROAS and trial → purchase rate.
 - **Filters that behave.** Date presets and custom ranges, multi-select campaign / ad set / ad lists that stay open while you pick, one chip per filter, comparison to the previous period, attribution window.
-- **Ads compared fairly.** The same creative running in several campaigns is combined by name (with a per-campaign toggle), ranked, and labelled *Better / Watch / Worse* by rules whose thresholds you can edit.
-- **Made to be shared.** The view, dates, filters and thresholds live in the address, so *Copy link* sends exactly what you see. Tables download as CSV with every column and raw numbers.
+- **Ads compared fairly.** The same creative running in several campaigns is combined by name (with a per-campaign toggle), ranked, and labelled *Better / Average / Not performing* inside each campaign, on what that campaign optimises for. An ad that wins in one campaign and loses in another is *Mixed*. Thresholds are editable.
+- **Made to be shared.** The view, dates, filters and thresholds live in the address, so *Copy link* reopens the same selection. Tables download as CSV with every column and raw numbers.
 - **Breakdowns.** Placement, device, age × gender, region, country, hour of day, reactions; a free "explore" panel for any breakdown and grain.
 - **Every number explains itself.** Each card carries a *Meta* or *Calculated* tag and a definition popover; a built-in panel lists all 44 metrics ([docs/METRICS.md](docs/METRICS.md)).
 
@@ -35,11 +35,12 @@ These are where marketing dashboards usually go quietly wrong:
 | Reach added up across campaigns double-counts people | Meta's de-duplicated reach for one selection; several selections are summed **and tagged** "sum of N" |
 | Ad sets on different attribution windows mixed silently | A warning appears in the scope note |
 | Stopped campaigns vanish while still receiving credited conversions | Kept in charts and tables |
-| Calculated metrics drifting from Meta's | CTR, CPC, CPM, cost per result, ROAS and frequency are tested against Meta's own reported fields |
+| Calculated metrics drifting from Meta's | CTR, CPC, CPM, cost per result, ROAS and frequency use Meta's formulas and are tested on hand-worked examples |
+| Ads blamed for a campaign's problem | Ads are compared within their campaign; expensive campaigns are flagged separately, first |
 
 ## Architecture
 
-Plain JavaScript, no framework or build step, d3 for charts. A ~60-line reactive runtime runs the page: **params → loaders → calcs → draws**. The data layer is an adapter that returns answers in the Meta Ads API's shape — the demo generator here — so the parsing code that runs in the demo is the code that would run on a real account. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Plain JavaScript, no framework or build step, d3 for charts. A ~60-line reactive runtime runs the page: **params → loaders → calcs → draws**. The data layer is an adapter that returns answers in the shape of a Meta Ads connector — the demo generator here. A real source needs an adapter that returns the same shape, straight away or as a promise; it has not been run on a live account. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ```
 index.html   src/runtime.js   src/core.js (loaders, metrics, rules)   src/charts.js   src/dash.js   src/story.js   src/ui.js   src/data/demo.js
@@ -53,7 +54,7 @@ npm start            # serves the folder at http://localhost:8080 (or just open 
 
 ## Test it
 
-63 tests across three layers:
+67 tests across three layers:
 
 ```bash
 npm install
@@ -67,7 +68,7 @@ E2E tests use Chrome at `/usr/bin/google-chrome`, or the path in the `CHROME` en
 
 ## Use with real data
 
-Write an adapter returning the same answers as `DEMO.answers(params)` from your own backend (never put a Meta access token in the browser). Details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#plugging-in-real-data).
+Write an adapter returning the same answers as `DEMO.answers(params)` (it may be async and paged) from your own backend (never put a Meta access token in the browser). Details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#plugging-in-real-data).
 
 ## Built with
 

@@ -129,9 +129,9 @@ window.DIMSRC = {place: 'bd_place', demo: 'bd_demo', region: 'bd_region', countr
 window.scope = () => {
   const p = dash.params();
   const active = Object.entries(DIMS).filter(([, ks]) => ks.some((k) => G.on(p, k)));
-  const used = active[0] ? active[0][0] : null;
-  const ignored = active.slice(1).flatMap(([, ks]) => ks.filter((k) => G.on(p, k)));
   const lower = ['adset', 'ad', 'dstatus', 'format'].some((k) => G.on(p, k));
+  const used = active[0] && !lower ? active[0][0] : null; // breakdowns load per campaign, so an ad-level filter wins over them
+  const ignored = active.slice(used ? 1 : 0).flatMap(([, ks]) => ks.filter((k) => G.on(p, k)));
   const campf = ['campaign', 'objective', 'cstatus'].some((k) => G.on(p, k));
   return {used, ignored, lower, campf, any: lower || campf || !!used};
 };
@@ -140,49 +140,50 @@ dash.calc('fcamps', {
   title: 'Campaigns in scope', description: 'Campaign rows for the dates, filtered by campaign, objective and campaign status.', inputs: ['camps'],
   fn: (camps) => { const p = dash.params(); return camps.filter((c) => G.ok(p, 'campaign', c.id) && G.ok(p, 'objective', c.objective) && G.ok(p, 'cstatus', c.status)).map((c) => ({...c, ...G.ratios(c)})); },
 });
+// what a row's campaign optimises for decides which result it is judged on
+window.goalOf = (r) => (r.result_type === 'Purchases' ? {n: 'purchases', cost: 'purchase_cac', per: 'purchase'} : {n: 'trials', cost: 'trial_cac', per: 'trial'});
 dash.calc('fads', {
   title: 'Ads in scope',
-  description: 'Ad rows for the dates, filtered by every entity filter. By default one row per unique ad (same ad name) combined across its campaigns and ad sets: counts summed, reach summed (not de-duplicated), rates recomputed from the totals, label judged on the combined totals. “Per campaign” keeps one row per ad ID.',
+  description: 'Ad rows for the dates, filtered by every entity filter. By default one row per unique ad (same ad name) combined across its campaigns and ad sets: counts summed, reach summed (not de-duplicated), rates recomputed from the totals. Labels are judged inside each campaign, on what that campaign optimises for (cost per purchase or cost per trial, against the campaign’s own average); a combined ad whose campaigns disagree is Mixed. “Per campaign” keeps one row per ad ID.',
   inputs: ['ads', 'creatives', 'camps'],
   fn: (ads, creatives, camps) => {
     const p = dash.params(); const div = (a, b) => (a === null || a === undefined || !b ? null : a / b);
     const fmt = new Map(creatives.map((c) => [c.creative_id, c.format])); const cs = new Map(camps.map((c) => [c.id, c]));
     // the account baseline: every ad row in the dates, before filters
-    const T = {spend: 0, trials: 0, purchases: 0, installs: 0}; for (const a of ads) for (const k in T) T[k] += +a[k] || 0;
-    const avgT = div(T.spend, T.trials), avgP = div(T.spend, T.purchases), avgI = div(T.spend, T.installs), avgR = div(T.trials, T.installs);
-    const H = TH(); const adSel = G.sel(p, 'ad');
+    const T = G.ratios(G.sum(ads)), avgI = T.cpi, avgR = T.trial_rate;
+    const own = new Map(G.group(ads, 'campaign_id').map((g) => [g.key, g])); // each campaign's own totals, before filters
+    const H = TH();
+    // an ad is judged against the other ads of its campaign, on what that campaign buys; no result reported by Meta counts as none here
+    const judge = (a) => { const r = {...a, ...G.ratios(a)}, g = goalOf(a), avg = own.get(a.campaign_id)[g.cost], n = a[g.n] || 0, cost = r[g.cost];
+      const early = a.impressions < H.min_impr || a.spend < H.min_spend || (a.installs || 0) < H.min_installs || (avg && a.spend < H.min_conv * avg); // the last: too little spend to expect min_conv results
+      r.label = early ? 'Too early to say' : !n || cost > H.worse * avg ? 'Not performing' : cost <= H.better * avg && n >= H.min_conv ? 'Better' : 'Average';
+      r.goal = g; r.goal_avg = avg;
+      r.funnel_flag = (a.installs || 0) >= H.fun_inst && r.cpi !== null && r.cpi <= H.fun_cpi * avgI && (r.trial_rate || 0) < H.fun_rate * avgR ? 'Check funnel' : '';
+      return r; };
+    const agree = (rs) => { const on = rs.filter((r) => r.delivery === 'active'), ls = [...new Set((on.length ? on : rs).map((r) => r.label))].filter((l) => l !== 'Too early to say'); return !ls.length ? 'Too early to say' : ls.length > 1 ? 'Mixed' : ls[0]; }; const adSel = G.sel(p, 'ad');
     let rows = ads.map((a) => { const c = cs.get(a.campaign_id) || {}; return {...a, format: fmt.get(a.creative_id) || 'UNKNOWN', campaign_status: c.status || '', objective: a.objective || c.objective || '', n_ids: 1, n_camps: 1}; })
       .filter((r) => G.ok(p, 'campaign', r.campaign_id) && G.ok(p, 'adset', r.adset_id) && (!adSel.length || adSel.includes(r.name) || adSel.includes(r.id)) && G.ok(p, 'objective', r.objective)
-        && G.ok(p, 'cstatus', r.campaign_status) && G.ok(p, 'dstatus', r.delivery) && G.ok(p, 'format', r.format));
+        && G.ok(p, 'cstatus', r.campaign_status) && G.ok(p, 'dstatus', r.delivery) && G.ok(p, 'format', r.format)).map(judge);
     if (p.adg !== 'id') { // one row per unique ad, combined across campaigns
       const uniq = (rs, k) => [...new Set(rs.map((r) => r[k]).filter((x) => x !== '' && x !== null && x !== undefined))];
       const by = new Map(); for (const r of rows) { if (!by.has(r.name)) by.set(r.name, []); by.get(r.name).push(r); }
       rows = [...by.values()].map((rs) => {
         const f = rs[0]; if (rs.length === 1) return f;
         const ca = uniq(rs, 'campaign_id'), as = uniq(rs, 'adset_id'), fm = uniq(rs, 'format'), rt = uniq(rs, 'result_type'), res = G.sum(rs, ['results']).results;
-        return {...f, ...G.sum(rs, [...G.ADD, 'plays3s', 'shares']), ...reachOf(rs), id: 'ad:' + f.name, n_ids: rs.length, n_camps: ca.length,
+        return {...f, ...G.ratios(G.sum(rs, [...G.ADD, 'plays3s', 'shares'])), ...reachOf(rs), parts: rs, label: agree(rs), id: 'ad:' + f.name, n_ids: rs.length, n_camps: ca.length,
           campaign_id: ca.length > 1 ? '' : f.campaign_id, campaign_short: ca.length > 1 ? ca.length + ' campaigns' : f.campaign_short, campaign: ca.length > 1 ? ca.length + ' campaigns' : f.campaign,
           adset_id: as.length > 1 ? '' : f.adset_id, adset: as.length > 1 ? as.length + ' ad sets' : f.adset, delivery: rs.some((r) => r.delivery === 'active') ? 'active' : f.delivery,
           format: fm.join(' + ') || 'UNKNOWN', result_type: rt.length > 1 ? 'Mixed' : f.result_type, results: rt.length > 1 ? null : res, cost_per_result: rt.length > 1 ? null : div(G.sum(rs, ['spend']).spend, res)};
       });
     }
-    return rows.map((a) => {
-      const r = {...a, ...G.ratios(a)};
-      // every ad is judged on cost per trial, whatever its campaign optimises for; no trial reported by Meta counts as no trials here
-      const [k, cac, avg] = [a.trials || 0, r.trial_cac, avgT];
-      r.label = a.impressions < H.min_impr || a.spend < H.min_spend || (a.installs || 0) < H.min_installs ? 'Too early to say' : k === 0 || cac > H.worse * avg ? 'Not performing' : cac <= H.better * avg && k >= H.min_conv ? 'Better' : 'Average';
-      r.funnel_flag = (a.installs || 0) >= H.fun_inst && r.cpi !== null && r.cpi <= H.fun_cpi * avgI && (r.trial_rate || 0) < H.fun_rate * avgR ? 'Check funnel' : '';
-      r.avg_trial_cac = avgT; r.avg_purchase_cac = avgP; r.avg_cpi = avgI;
-      return r;
-    }).sort((x, y) => y.spend - x.spend);
+    return rows.sort((x, y) => y.spend - x.spend);
   },
 });
 dash.calc('fdim', {
   title: 'Breakdown rows in scope', description: 'Rows of the breakdown Meta allows for the active audience/platform filters, filtered by campaign filters and those dimensions.',
   inputs: ['bd_place', 'bd_demo', 'bd_region', 'bd_country', 'camps'],
   fn: (bd_place, bd_demo, bd_region, bd_country, camps) => {
-    const p = dash.params(); const DIMS = {place: ['platform', 'placement', 'device'], demo: ['age', 'gender'], region: ['region'], country: ['country']};
-    const used = Object.keys(DIMS).find((g) => DIMS[g].some((k) => G.on(p, k))); if (!used) return [];
+    const p = dash.params(); const used = window.scope().used; if (!used) return [];
     const ok = new Set(camps.filter((c) => G.ok(p, 'campaign', c.id) && G.ok(p, 'objective', c.objective) && G.ok(p, 'cstatus', c.status)).map((c) => c.id));
     const rows = {place: bd_place, demo: bd_demo, region: bd_region, country: bd_country}[used];
     return rows.filter((r) => ok.has(r.campaign_id) && DIMS[used].every((k) => G.ok(p, k, r[k])));
@@ -203,9 +204,7 @@ dash.calc('kpi', {
   description: 'Totals for the scope: campaign rows when only campaign-level filters are set (trials are Meta counts), ad rows when ad set/ad/delivery/format filters are set (trials partly derived). Ratios are recomputed from the totals. Reach, frequency and average play time: account value with no filter, Meta value for one entity, sum (not de-duplicated) for several. Previous period comes from campaign rows.',
   inputs: ['fads', 'fcamps', 'acct', 'adsets', 'camps_prev', 'acct_prev'],
   fn: (fads, fcamps, acct, adsets, camps_prev, acct_prev) => {
-    const p = dash.params(); const DIMS = {place: ['platform', 'placement', 'device'], demo: ['age', 'gender'], region: ['region'], country: ['country']};
-    const dim = Object.values(DIMS).flat().some((k) => G.on(p, k));
-    const lower = ['adset', 'ad', 'dstatus', 'format'].some((k) => G.on(p, k)), campf = ['campaign', 'objective', 'cstatus'].some((k) => G.on(p, k));
+    const p = dash.params(); const {used: dim, lower, campf} = window.scope();
     const cur = G.ratios(G.sum(lower ? fads : fcamps));
     const a0 = acct[0] || {}, ap = acct_prev[0] || {};
     const acctR = (a) => ({reach: a.reach ?? null, frequency: a.frequency || (a.reach ? a.impressions / a.reach : null), avg_watch: a.avg_watch ?? null, reach_mode: a.reach ? 'meta' : '', reach_n: 1});
@@ -291,11 +290,11 @@ dash.calc('budget', {
 
 // ===== thresholds: dashboard defaults (not Meta standards), editable in "Rules and thresholds" =====
 window.THD = {min_impr: 1000, min_spend: 1000, min_installs: 10, better: 0.8, worse: 1.25, min_conv: 3, scale_n: 4, review_n: 4, fun_inst: 20, fun_cpi: 1.1, fun_rate: 0.5,
-  rise: 1.2, drop: 0.25, plat: 1.5, talk: 0.001, freq_imp: 1000, freq_max: 3, pl_cpi: 0.8, pl_inst: 50, hr_cpi: 0.8, hr_inst: 30, bud_util: 0.7, bud_days: 2, rg_cpi: 0.85, rg_inst: 50};
+  rise: 1.2, rise_n: 20, drop: 0.25, plat: 1.5, talk: 0.001, freq_imp: 1000, freq_max: 3, pl_cpi: 0.8, pl_inst: 50, hr_cpi: 0.8, hr_inst: 30, bud_util: 0.7, bud_days: 2, rg_cpi: 0.85, rg_inst: 50};
 window.TH = () => { const p = dash.params(); return Object.fromEntries(Object.entries(THD).map(([k, d]) => { const v = p[k]; return [k, v === null || v === undefined || v === '' || Number.isNaN(+v) ? d : +v]; })); };
-window.THL = {min_impr: 'Too early: under this many impressions', min_spend: 'Too early: under this spend (₹)', min_installs: 'Too early: under this many installs', better: 'Better: cost per trial ≤ this × account average', worse: 'Not performing: cost per trial > this × account average', min_conv: 'Better: at least this many trials',
+window.THL = {min_impr: 'Too early: under this many impressions', min_spend: 'Too early: under this spend (₹)', min_installs: 'Too early: under this many installs', better: 'Better: cost per trial or purchase ≤ this × its campaign’s average', worse: 'Not performing: cost per trial or purchase > this × its campaign’s average (campaigns: × the account’s)', min_conv: 'Enough to judge: at least this many trials or purchases expected',
   scale_n: 'Candidates to scale: up to this many ads', review_n: 'Review or pause: up to this many ads', fun_inst: 'Check after install: at least this many installs', fun_cpi: 'Check after install: CPI ≤ this × account CPI', fun_rate: 'Check after install: trial rate under this × account rate',
-  rise: 'Cost per trial rising: later half ≥ this × earlier half', drop: 'Viewers leave early: under this share of plays reach 50%', plat: 'Platform difference: best engagement rate ≥ this × weakest', talk: 'Few conversations: comments under this share of engagements',
+  rise: 'Cost per trial rising: later half ≥ this × earlier half', rise_n: 'Cost per trial rising: at least this many trials in each half', drop: 'Viewers leave early: under this share of plays reach 50%', plat: 'Platform difference: best engagement rate ≥ this × weakest', talk: 'Few conversations: comments under this share of engagements',
   freq_imp: 'Shown too often: ads with at least this many impressions', freq_max: 'Shown too often: frequency above this', pl_cpi: 'Cheap placements: CPI ≤ this × scope CPI', pl_inst: 'Cheap placements: at least this many installs', hr_cpi: 'Cheaper hours: CPI ≤ this × all-hours CPI', hr_inst: 'Cheaper hours: at least this many installs',
   bud_util: 'Budgets not spent: utilisation under this', bud_days: 'Budgets not spent: run at least this many days', rg_cpi: 'Cheaper states: CPI ≤ this × scope CPI', rg_inst: 'Cheaper states: at least this many installs'};
 
@@ -303,7 +302,7 @@ window.THL = {min_impr: 'Too early: under this many impressions', min_spend: 'To
 // [label, type, Meta field / action, formula, how rows combine, levels, note]
 { const ALL = 'account, campaign, ad set, ad', SUM = 'summed across rows', RAT = 'recomputed from summed numerator ÷ summed denominator', NA = 'n/a when the denominator is 0 or either side is not reported';
   const ACT = 'Not reported (n/a) when no row in scope returned the action; Meta leaves out actions with no events, so this usually means none were recorded';
-  const CHK = 'Same formula as Meta’s own field; checked against Meta’s reported values.';
+  const CHK = 'Same formula as Meta’s own field; tested on hand-worked examples.';
   const M = {
     spend: ['Spend', 'Meta', 'amount_spent (spend)', '—', SUM, ALL, 'Account currency INR, as Meta returns it.'],
     impressions: ['Impressions', 'Meta', 'impressions', '—', SUM, ALL, ''],
@@ -366,12 +365,12 @@ dash.draw('reg', (el) => {
   const a = dash.data('attrchk'); const f = a.status === 'ok' && a.data[0] ? a.data[0] : {}; const T = TH();
   const mk = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
   const facts = mk('ul', undefined, 'regfacts');
-  for (const t of ['Account time zone (read from Meta): ' + (f.timezone || 'loading…') + '. Hours on the page are in this time zone.', 'Currency: INR, as Meta returns spend and budgets.',
+  for (const t of [...((window.DEMO || {}).generated ? ['This page runs on generated demo data: no Meta account is connected.'] : []), 'Account time zone: ' + (f.timezone || 'loading…') + '. Hours on the page are in this time zone.', 'Currency: INR, as Meta returns spend and budgets.',
     'Attribution setting of the ad sets that spent in scope: ' + (f.settings || 'loading…') + (f.mixed ? ' — mixed: trials and purchases add up different windows.' : '.'),
-    'Meta Graph API version: not available — the Meta Ads connection doesn’t report which version it calls.',
-    'Action report time (action_report_time): not available — the connection doesn’t expose it; every query, current and previous period, uses the same connection default.',
-    'Estimated metrics: Meta describes reach and frequency as estimates. The connection returns no estimated or in-development flag for other fields.',
-    'End date: the connection treats “until” as the last day included (tested), so the page sends your last day as is.']) facts.append(mk('li', t));
+    'Meta Graph API version: not available — the data source doesn’t report one.',
+    'Action report time (action_report_time): not available — the data source doesn’t expose it.',
+    'Estimated metrics: Meta describes reach and frequency as estimates. The data source returns no estimated or in-development flag for other fields.',
+    'End date: the last day you pick is included.']) facts.append(mk('li', t));
   const tbl = mk('table', undefined, 'gx reg'); const th = mk('thead'); const hr = mk('tr');
   for (const h of ['Metric', 'Type', 'Meta field / action', 'Formula', 'Across rows', 'Levels', 'Notes']) hr.append(mk('th', h)); th.append(hr);
   const tb = mk('tbody'); for (const m of Object.values(METRICS)) { const tr = mk('tr'); for (const v of [m.label, m.type, m.api, m.formula, m.agg, m.levels, m.note]) tr.append(mk('td', v, 'l')); tb.append(tr); }

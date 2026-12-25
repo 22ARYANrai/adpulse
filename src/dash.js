@@ -50,6 +50,7 @@ dash.draw('kd', (el) => {
   const good = el.dataset.dir === 'up' ? c > 0 : el.dataset.dir === 'down' ? c < 0 : null;
   const s = G.mark('span', 'kpi', 'chg_' + k, (c > 0 ? '▲ ' : c < 0 ? '▼ ' : '') + Math.abs(c * 100).toFixed(1) + '%');
   s.className = 'delta ' + (Math.abs(c) < 0.005 ? 'flat' : good === null ? 'flat' : good ? 'good' : 'bad');
+  s.title = 'vs previous ' + G.f[el.dataset.fmt || 'int'](d.data[0]['prev_' + k]);
   const p = document.createElement('span'); p.className = 'muted'; p.textContent = ' vs previous ' + G.f[el.dataset.fmt || 'int'](d.data[0]['prev_' + k]);
   el.append(s, p);
 });
@@ -84,7 +85,7 @@ window.CH = {
     C.funnel(el, [{label: 'Impressions', value: k.impressions}, {label: 'Link clicks', value: k.link_clicks}, {label: 'App installs', value: k.installs}, {label: 'Trials started', value: k.trials}, {label: 'Purchases', value: k.purchases}].map((s) => ({...s, na: G.nn(s.value)})), {aria: 'Funnel from impressions to purchases'}); }},
   p_eff: {src: ['fads'], draw: (el) => { const r = dash.data('fads').data.filter((a) => a.label !== 'Too early to say' && a.cpc_link && a.trial_cac).map((a) => ({...a, cpr: a.trial_cac}));
     if (!C.state(el, 'ok', !r.length && 'No ad past the minimum sample.')) return;
-    const L = {Better: 'var(--color-ok)', 'Not performing': 'var(--color-bad)', Average: C.col(0)};
+    const L = {Better: 'var(--color-ok)', 'Not performing': 'var(--color-bad)', Average: C.col(0), Mixed: 'var(--color-warn)'};
     C.scatter(el, r, {x: 'cpc_link', y: 'cpr', r: 'spend', color: (a) => L[a.label], xl: 'Cost per link click (₹)', yl: 'Cost per trial (₹)', xtick: (v) => '₹' + v, ytick: G.f.inrs,
       legend: Object.entries(L).map(([label, color]) => ({label, color})), label: (a) => a.promo_id || a.name, annotate: (rs) => [...rs].sort((a, b) => a.cpr - b.cpr).filter((_, i, s) => i < 2 || i >= s.length - 2),
       tip: [[(a) => a.campaign_short, 'Campaign'], ['trials', 'Trials', fx.i], ['cpr', 'Cost per trial', fx.r], ['purchases', 'Purchases', fx.i], ['cpc_link', 'CPC (link)', fx.r2], ['spend', 'Spend', fx.r], [(a) => a.label, 'Label']], aria: 'Ads by cost per link click and cost per trial, sized by spend'}); }},

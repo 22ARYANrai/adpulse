@@ -42,7 +42,12 @@ test('multi-select: the list stays open while ticking several campaigns; Esc clo
   assert.equal(await txt(p, 'details[data-p="campaign"] summary'), '2 selected');
   await p.keyboard.press('Escape'); assert.equal(await p.locator('details[data-p="campaign"]').evaluate((d) => d.open), false);
   assert.equal(await p.locator('[data-draw="chips"] .fchip').count(), 1); assert.match(await txt(p, '[data-draw="chips"] .fchip-l'), /^Campaign: /);
-  await shot(p, '02-two-campaigns'); await p.context().close();
+  await shot(p, '02-two-campaigns');
+  // the same by keyboard: focus stays on the ticked box, so the next one is a Tab away; Esc also closes an enlarged chart
+  await p.click('#clear'); await p.focus('details[data-p="campaign"] summary'); await p.keyboard.press('Enter'); await items.nth(0).locator('input').focus();
+  await p.keyboard.press('Space'); await p.keyboard.press('Tab'); await p.keyboard.press('Space'); assert.equal(await txt(p, 'details[data-p="campaign"] summary'), '2 selected'); await p.keyboard.press('Escape');
+  await p.click('#c-p_trend .xbtn'); assert.equal(await p.locator('.card.xl').count(), 1); await p.keyboard.press('Escape'); assert.equal(await p.locator('.card.xl').count(), 0);
+  await p.context().close();
 });
 test('two campaigns: reach on Delivery is summed and tagged “sum of 2”', async () => {
   const p = await open();
@@ -57,7 +62,7 @@ test('the Ad filter lists each ad once across campaigns; the table combines it, 
   const labels = await p.locator('details[data-p="ad"] .ms-list label').allInnerTexts(); assert.equal(labels.length, 3); const i = labels.findIndex((l) => /NT010 .* 2 campaigns/.test(l)); assert.ok(i >= 0, 'NT010 listed once with its 2 campaigns');
   await p.locator('details[data-p="ad"] .ms-list label').nth(i).click(); await p.keyboard.press('Escape');
   const rows = p.locator('tbody[data-t="ads"] tr'); assert.equal(await rows.count(), 1);
-  assert.match(await rows.nth(0).innerText(), /2 campaigns/); assert.match(await rows.nth(0).innerText(), /Better/);
+  assert.match(await rows.nth(0).innerText(), /2 campaigns/); assert.match(await rows.nth(0).innerText(), /Average/);
   await p.click('[data-adg="id"]'); assert.equal(await rows.count(), 2);
   await p.context().close();
 });
@@ -128,9 +133,9 @@ test('thresholds: changing one on the page re-labels ads', async () => {
   const p = await open();
   await p.click('.regbox summary');
   const before = await p.locator('tbody[data-t="ads"] .pill').allInnerTexts();
-  await p.fill('#t-better', '0.5'); await p.locator('#t-better').dispatchEvent('change');
+  await p.fill('#t-better', '0.95'); await p.locator('#t-better').dispatchEvent('change');
   const after = await p.locator('tbody[data-t="ads"] .pill').allInnerTexts();
-  assert.notDeepEqual(after, before); assert.match(await txt(p, '[data-draw="reg"]'), /Better: cost per trial ≤ this × account average: 0\.5 \(default 0\.8\)/);
+  assert.notDeepEqual(after, before); assert.match(await txt(p, '[data-draw="reg"]'), /Better: cost per trial or purchase ≤ this × its campaign’s average: 0\.95 \(default 0\.8\)/);
   await p.context().close();
 });
 test('Clear filters empties every filter and the chips', async () => {
@@ -210,12 +215,14 @@ test('shared link: view, dates, filters and thresholds open exactly as they were
   const hash = new URL(p.url()).hash, spend = await txt(p, '#t-del-d [data-field="spend"]');
   const q = await demo(ctx, hash); assert.equal(await q.locator('#t-del-d').isVisible(), true); assert.equal(await txt(q, '#t-del-d [data-field="spend"]'), spend);
   assert.equal(await q.locator('#d-preset').inputValue(), 'l7'); assert.equal(await q.locator('.fchip').count(), 1); assert.equal(await q.locator('#t-better').inputValue(), '0.6');
+  await p.fill('#d-since', '2025-10-01'); await p.locator('#d-since').dispatchEvent('change'); const far = await demo(ctx, new URL(p.url()).hash); assert.equal(await far.locator('#d-since').inputValue(), '2025-10-01', 'a range the picker allows also opens from a link');
   const bad = await demo(ctx, '#tpl=nope&since=2026-99-99&until=x&attr=zzz&better=-4&x_bd=evil'); assert.equal(await bad.locator('#t-perf-d').isVisible(), true);
   assert.equal(await bad.locator('#d-preset').inputValue(), 'l30'); assert.equal(await bad.locator('#f-attr').inputValue(), 'default'); assert.deepEqual(await bad.evaluate(() => [...dash.errors]), []);
   await ctx.close();
 });
 test('download, keyboard sort and resize: the CSV saves, Enter sorts a column, charts follow the window', async () => {
   const ctx = await browser.newContext({viewport: {width: 1280, height: 900}}); const p = await demo(ctx);
+  assert.equal(await p.locator('#ads-tw th[data-sort="results"]').isVisible(), false); await p.selectOption('#f-attr', '1d_click'); assert.equal(await p.locator('#ads-tw th[data-sort="results"]').isVisible(), true, 'the window you pick shows its columns');
   const [d] = await Promise.all([p.waitForEvent('download'), p.click('[data-csv="ads"]')]); assert.match(d.suggestedFilename(), /^adpulse-ads-\d{4}-\d\d-\d\d-to-\d{4}-\d\d-\d\d\.csv$/);
   const th = p.locator('#ads-tw th[data-sort="roas"]'); await th.focus(); await p.keyboard.press('Enter'); assert.equal(await th.getAttribute('aria-sort'), 'descending');
   await p.setViewportSize({width: 420, height: 900}); await p.waitForTimeout(500);

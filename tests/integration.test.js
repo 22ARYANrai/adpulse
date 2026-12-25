@@ -44,7 +44,7 @@ test('a campaign with no delivery: actions show n/a (not reported), not 0', asyn
 test('ads combined across campaigns by name; per campaign shows one row each; ad filter by name', async () => {
   let w = await page();
   const fa = [...w.dash.data('fads').data]; const n10 = fa.find((a) => a.name === 'Notely_android|NT010');
-  assert.equal(fa.length, 3); assert.deepEqual([n10.spend, n10.trials, n10.campaign_short, n10.n_ids, n10.result_type, n10.results, n10.label], [2100, 50, '2 campaigns', 2, 'Mixed', null, 'Better']);
+  assert.equal(fa.length, 3); assert.deepEqual([n10.spend, n10.trials, n10.campaign_short, n10.n_ids, n10.result_type, n10.results, n10.label], [2100, 50, '2 campaigns', 2, 'Mixed', null, 'Average']);
   const rows = w.document.querySelectorAll('tbody[data-t="ads"] tr'); assert.equal(rows.length, 3);
   w = await page({params: {adg: 'id'}}); assert.equal(w.dash.data('fads').data.length, 4);
   w = await page({params: {ad: ['Notely_android|NT010']}}); assert.equal(kpi(w).spend, 2100); assert.equal(kpi(w).trials, 50); assert.equal(kpi(w).trials_derived, 30, 'only the ad whose campaign does not optimise for trials is derived');
@@ -74,10 +74,10 @@ test('stories: sentences use the same numbers as the cards, with the right cavea
   assert.match(ins('es1'), /grouped count/);
 });
 test('suggestions quote the thresholds in use, and editing a threshold changes labels and rules', async () => {
-  let w = await page(); const rules = (id) => [...w.dash.data(id).data];
-  const scale = rules('rules_p').find((r) => /scale/i.test(r.title || r.text || ''));
-  assert.ok(scale, 'a scale suggestion for the Better ad'); assert.match(scale.rule, /0\.8× the account average/);
-  w = await page({params: {better: 0.5}}); assert.notEqual([...w.dash.data('fads').data].find((a) => a.name === 'Notely_android|NT010').label, 'Better');
+  let w = await page(); const scale = () => [...w.dash.data('rules_p').data].find((r) => r.id === 'scale'), label = () => [...w.dash.data('fads').data].find((a) => a.name === 'Notely_android|NT010').label;
+  // NT010 delivers in the purchase campaign only: ₹1,500 ÷ 8 = ₹187.5 a purchase against the campaign's ₹2,000 ÷ 10 = ₹200
+  assert.equal(label(), 'Average'); assert.equal(scale(), undefined);
+  w = await page({params: {better: 0.95}}); assert.equal(label(), 'Better'); assert.match(scale().text, /₹188 per purchase \(campaign average ₹200\)/); assert.match(scale().rule, /0\.95× the average/);
 });
 test('registry table and account facts render from the one metric list', async () => {
   const w = await page(); const reg = w.document.querySelector('[data-draw="reg"]');
@@ -104,7 +104,7 @@ const META_ROWS = [
     results: {indicator: 'actions:omni_purchase', values: [{attribution_windows: ['default'], value: '12'}]}, cost_per_result: {value: '0', conversion_type: 'Purchases'}},
 ];
 const META_RAW = JSON.stringify({ad_entities: JSON.stringify(META_ROWS)});
-test('page formulas reproduce Meta’s ctr, cpc, cpm, cost per link click, cost per ThruPlay, cost per purchase, ROAS and frequency', async () => {
+test('page formulas reproduce hand-worked ctr, cpc, cpm, cost per link click, cost per ThruPlay, cost per purchase, ROAS and frequency', async () => {
   const L = logic(); const rows = (await L.ctx.metaLoader({answer: META_RAW, args: {level: 'campaign'}})).data;
   const money = (x) => (x && typeof x === 'object' ? +x.value : x == null ? null : +x); let checked = 0;
   for (const r of rows) {
@@ -142,11 +142,40 @@ test('demo data: same dates give the same answers, and the levels add up', async
   assert.ok(acct.reach < sum(camps, 'reach'), 'account reach is de-duplicated, so below the campaigns’ sum');
   assert.deepEqual([...w.dash.errors], []);
 });
+test('suggestions: costly campaigns come first, and only what is delivering is scaled or paused', async () => {
+  const w = await page({answers: null}); const d = (id) => [...w.dash.data(id).data]; const rs = d('rules_p');
+  assert.equal(rs[0].id, 'camp'); assert.match(rs[0].text, /PurchaseScale_Notely: ₹[\d,]+ per purchase/);
+  const sc = rs.find((r) => r.id === 'scale'); assert.ok(sc && !/PurchaseScale|Retarget/.test(sc.text), 'never scale an ad inside a campaign that is itself too expensive');
+  assert.ok(d('ads').some((a) => a.delivery === 'inactive' && a.spend > 0), 'the demo has ads that were switched off part-way');
+  const y = w.DEMO.add(w.DEMO.today(), -1); w.dash.setParams({since: y, until: y}); await new Promise((r) => setTimeout(r, 200));
+  for (const a of d('ads')) if (a.delivery === 'inactive') assert.equal(a.spend, 0, a.name + ' is off, so it spends nothing');
+  w.dash.setParams({cstatus: ['PAUSED']}); for (const r of d('rules_p')) assert.ok(!['camp', 'scale', 'review'].includes(r.id), 'nothing to scale or pause among stopped campaigns: ' + r.id);
+  w.dash.setParams({cstatus: null, campaign: ['nope']}); await new Promise((r) => setTimeout(r, 50));
+  assert.match(w.document.querySelector('.attn [data-k="rules_p"]').textContent, /No data for this selection/);
+});
+test('an ad filter with a platform filter: cards keep the ad’s own figures and the note says platform is ignored', async () => {
+  const w = await page(); await w.dash.setParams({ad: ['Notely_android|NT010']}); const want = kv(w, 't-perf-d', 'spend').textContent;
+  await w.dash.setParams({platform: ['facebook']}); assert.equal(kv(w, 't-perf-d', 'spend').textContent, want); assert.match(w.document.querySelector('[data-draw="scopenote"]').textContent, /Platform is ignored/);
+});
+test('a real adapter: promises, paged answers and slow replies work; a missing or failed answer is an error, never zero', async () => {
+  const w = await page({answers: null}); const D = w.DEMO, sync = D.answers, spend = () => w.dash.data('kpi').data[0].spend, T = D.today(); const s30 = spend();
+  const wk = {since: D.add(T, -6), until: T, psince: D.add(T, -13), puntil: D.add(T, -7)}, mo = {since: D.add(T, -29), until: T, psince: D.add(T, -59), puntil: D.add(T, -30)};
+  // ads arrive in two pages, everything arrives late, and the 30-day answer arrives after the newer 7-day one
+  let rest; D.answers = async (p) => { const A = sync(p), rows = JSON.parse(JSON.parse(A.ads[0]).ad_entities); rest = rows.slice(5);
+    A.ads = [JSON.stringify({ad_entities: JSON.stringify(rows.slice(0, 5)), pagination: {next_cursor: 'p2'}}), {level: 'ad'}]; await new Promise((r) => setTimeout(r, p.since === mo.since ? 150 : 10)); return A; };
+  D.call = async (tool, args) => { assert.equal(args.cursor, 'p2'); return JSON.stringify({ad_entities: JSON.stringify(rest)}); };
+  await w.dash.setParams(wk); const s7 = spend(); assert.ok(s7 > 0 && s7 < s30); close([...w.dash.data('ads').data].reduce((s, a) => s + a.spend, 0), s7, 1);
+  const slow = w.dash.setParams(mo), quick = w.dash.setParams(wk); await Promise.all([slow, quick]); assert.equal(spend(), s7, 'the newer request wins'); assert.deepEqual([...w.dash.errors], []);
+  const quiet = w.console.error; w.console.error = () => {};
+  D.answers = async (p) => { const A = sync(p); delete A.camps; return A; }; await w.dash.setParams(mo); assert.equal(w.dash.data('camps').status, 'error'); assert.equal(kv(w, 't-perf-d', 'spend').textContent, '—');
+  D.answers = async () => { throw new Error('offline'); }; await w.dash.setParams(wk); assert.equal(w.dash.data('kpi').status, 'error'); w.console.error = quiet;
+});
 test('demo data: breakdowns differ from each other but keep the account’s totals', async () => {
   const w = await page({answers: null}); const rows = w.dash.data('bd_place').data, acct = w.dash.data('acct').data[0];
   const g = w.G.group(rows, (r) => r.platform + r.placement).filter((x) => x.installs > 100); const cpi = g.map((x) => x.cpi);
   assert.ok(Math.max(...cpi) > 1.3 * Math.min(...cpi), 'placements have different costs per install');
-  for (const k of ['spend', 'installs', 'link_clicks']) { const s = rows.reduce((a, r) => a + (r[k] || 0), 0); assert.ok(Math.abs(s / acct[k] - 1) < 0.06, k + ' by placement is within 6% of the account: ' + s + ' vs ' + acct[k]); }
+  for (const id of ['bd_place', 'bd_demo', 'bd_region', 'bd_country', 'bd_device', 'hourly']) for (const k of ['spend', 'impressions', 'installs', 'link_clicks', 'purchases', 'value']) {
+    const s = w.dash.data(id).data.reduce((a, r) => a + (r[k] || 0), 0); close(s, acct[k], k === 'value' ? 1 : 0.5); }
 });
 test('what needs attention: at most three suggestions with their rules, and none of the “nothing to do” notes', async () => {
   const w = await page({answers: null});

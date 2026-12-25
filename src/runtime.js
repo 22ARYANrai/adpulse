@@ -11,7 +11,7 @@
     x_bd: ['publisher_platform'], x_grain: 'all_days', x_level: 'campaign', x_metric: 'spend'}, window.__PARAMS || {});
   const DATA_KEYS = ['since', 'until', 'psince', 'puntil', 'attr', 'grain', 'x_bd', 'x_grain', 'x_level']; // changing these refetches
   const loaders = {}, calcs = {}, draws = {}, data = {}, errors = [];
-  let ready = false, loading = null;
+  let ready = false;
   const status = (id) => data[id] || {status: 'loading', data: []};
   const runCalcs = () => {
     for (const id of Object.keys(calcs)) delete data[id];
@@ -30,17 +30,24 @@
       document.querySelectorAll('[data-draw="' + name + '"]').forEach((el) => { try { fn(el); } catch (e) { errors.push('draw ' + name + ': ' + e.message); console.error(e); } });
     }
   };
+  // the adapter: answers(params) gives {datasetId: [answer, args]}, now or as a promise; call(tool, args) fetches further pages
+  let seq = 0;
   const fetchAll = async () => {
-    const answers = (window.__ANSWERS && (() => window.__ANSWERS)) || window.DEMO.answers;
-    const A = answers({...P});
+    const src = window.__ANSWERS ? {answers: () => window.__ANSWERS} : window.DEMO, call = src.call || (async () => { throw new Error('the adapter has no call() for further pages'); });
     for (const id of Object.keys(loaders)) data[id] = {status: 'loading', data: []};
+    const next = {}, fail = (id, e) => { errors.push('loader ' + id + ': ' + e.message); next[id] = {status: 'error', data: []}; };
+    let A; try { A = await src.answers({...P}); } catch (e) { for (const id of Object.keys(loaders)) fail(id, e); return next; }
     await Promise.all(Object.entries(loaders).map(async ([id, fn]) => {
-      const [answer, args] = A[id] || [JSON.stringify({ad_entities: '[]'}), {}];
-      try { const r = await fn({answer, args, call: async () => { throw new Error('no further pages'); }}); data[id] = {status: 'ok', data: r.data, truncated: r.truncated}; }
-      catch (e) { errors.push('loader ' + id + ': ' + e.message); data[id] = {status: 'error', data: []}; }
+      try { if (!A[id]) throw new Error('the adapter returned no answer'); // an error on the page, never a silent zero
+        const [answer, args] = A[id], r = await fn({answer, args: args || {}, call}); next[id] = {status: 'ok', data: r.data, truncated: r.truncated}; }
+      catch (e) { fail(id, e); }
     }));
+    return next;
   };
-  const refresh = async (refetch) => { if (refetch) { loading = fetchAll(); await loading; } runCalcs(); drawAll(); };
+  const refresh = async (refetch) => {
+    if (refetch) { const my = ++seq, next = await fetchAll(); if (my !== seq) return; Object.assign(data, next); } // a newer request wins over a slower, older one
+    runCalcs(); drawAll();
+  };
   window.dash = {
     params: () => P,
     setParams(o) {

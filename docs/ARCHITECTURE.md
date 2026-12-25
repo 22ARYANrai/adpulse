@@ -47,15 +47,17 @@ Changing a filter that doesn't need new data (campaign, ad, a threshold) only re
 
 ## Plugging in real data
 
-Write an adapter that returns the same answers as `DEMO.answers(params)` — the JSON the Meta Ads insights API returns (entity fields, `amount_spent`, actions as `action:breakdown` keys, `results` /
-`cost_per_result` objects) — and set it as `window.DEMO` (or `window.__ANSWERS` for a fixed set). Nothing else changes:
-the page's parsing code is the code that runs on the demo answers, and `tests/integration.test.js` pins down the shapes,
+Write an adapter that returns the same answers as `DEMO.answers(params)` — the JSON a Meta Ads connector returns (entity fields, `amount_spent`, actions as `action:breakdown` keys, `results` /
+`cost_per_result` objects) — and set it as `window.DEMO` (or `window.__ANSWERS` for a fixed set). It can return a promise, and an answer
+with a `pagination.next_cursor` is followed through the adapter's `call(tool, args)`. A missing or failed answer shows as an error, never as zero.
+This is not the raw Graph API shape: Insights uses other names (`spend`, an `actions[]` array), so your backend has to map it.
+The parsing code is the code that runs on the demo answers, and `tests/integration.test.js` pins down the shapes,
 including Meta's "Not available" values. Keep tokens server-side; a static page should call your own small proxy, never
 the Meta API with a token in the browser.
 
 ## Campaign names
 
-Campaigns follow a pipe-separated naming convention, `CHANNEL|BUDGET|GEO|LANG|PLATFORM|OBJECTIVE|PRODUCT|NAME|GOAL|LAUNCH`, and the page shows the 8th part (`NAME`) as the short name (`src/core.js`, `split('|')[7]`); names without pipes are shown whole. Change that one line for your own convention.
+Campaigns follow a pipe-separated naming convention, `CHANNEL|BUDGET|GEO|LANG|PLATFORM|OBJECTIVE|PRODUCT|NAME|GOAL|LAUNCH`, and the page shows the 8th part (`NAME`) as the short name (`src/core.js`, `split('|')[7]`); names without pipes are shown whole. Change that one line for your own convention. Ad names can carry a readable title as a third part (`APP|CODE|Title`), which the suggestions show.
 
 ## Rules the code enforces
 

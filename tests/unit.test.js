@@ -86,7 +86,8 @@ test('metric registry: every card metric has a type, Meta field, how rows combin
 });
 test('scope: which filter groups are active, and which breakdown group wins', () => {
   setP({platform: ['facebook'], age: ['18-24']}); const s = W.scope(); assert.equal(s.used, 'place'); assert.deepEqual(J(s.ignored), ['age']);
-  setP({ad: ['x']}); assert.equal(W.scope().lower, true); setP({});
+  setP({ad: ['x']}); assert.equal(W.scope().lower, true);
+  setP({ad: ['x'], platform: ['facebook']}); assert.equal(W.scope().used, null, 'breakdowns are per campaign: an ad filter wins'); assert.deepEqual(J(W.scope().ignored), ['platform']); setP({});
 });
 test('attribution check: mixed settings among ad sets that spent are flagged', () => {
   setP({}); const f = calcs.attrchk.fn;
@@ -94,12 +95,20 @@ test('attribution check: mixed settings among ad sets that spent are flagged', (
   assert.deepEqual([r.settings, r.mixed, r.timezone], ['1d_click, 7d_click', 1, 'Asia/Calcutta']);
   assert.equal(f([{id: 'a', campaign_id: '1', spend: 5, attribution_setting: '7d_click'}], [{}])[0].mixed, 0);
 });
-test('labels: Too early / Not performing / Better / Average on cost per trial vs the account average', () => {
+test('labels: Too early / Not performing / Better / Average vs the ad’s own campaign', () => {
   setP({}); const camps = [{id: '1', status: 'ACTIVE', objective: 'X'}];
   const ads = [{id: 'x', name: 'x', campaign_id: '1', spend: 2000, impressions: 5000, installs: 20, trials: null}, {id: 'y', name: 'y', campaign_id: '1', spend: 2000, impressions: 5000, installs: 20, trials: 10},
     {id: 'w', name: 'w', campaign_id: '1', spend: 10, impressions: 50, installs: 0, trials: 0}, {id: 'v', name: 'v', campaign_id: '1', spend: 3000, impressions: 5000, installs: 20, trials: 6}];
   const lab = Object.fromEntries(calcs.fads.fn(ads, [], camps).map((a) => [a.id, a.label]));
-  // account average = 7010 / 16 = 438.1; y = 200 (≤ 0.8×) Better; v = 500 (between) Average; x no trials; w too small
+  // campaign average = 7010 / 16 = 438.1; y = 200 (≤ 0.8×) Better; v = 500 (between) Average; x no trials; w too small
   assert.deepEqual(lab, {x: 'Not performing', y: 'Better', w: 'Too early to say', v: 'Average'});
   setP({worse: 1.1}); assert.equal(calcs.fads.fn(ads, [], camps).find((a) => a.id === 'v').label, 'Not performing'); setP({});
+});
+test('labels: each campaign’s ads are judged on its own goal; a combined ad whose campaigns disagree is Mixed', () => {
+  setP({}); const camps = [{id: 't', status: 'ACTIVE'}, {id: 'p', status: 'ACTIVE'}]; const base = {impressions: 5000, installs: 50, delivery: 'active'};
+  const ads = [{...base, id: '1', name: 'A', campaign_id: 't', result_type: 'Trials', spend: 2000, trials: 20, purchases: 1}, {...base, id: '2', name: 'B', campaign_id: 't', result_type: 'Trials', spend: 2000, trials: 5, purchases: 9},
+    {...base, id: '3', name: 'A', campaign_id: 'p', result_type: 'Purchases', spend: 6000, trials: 40, purchases: 3}, {...base, id: '4', name: 'C', campaign_id: 'p', result_type: 'Purchases', spend: 6000, trials: 2, purchases: 12}];
+  // t averages ₹160 a trial: A 100 Better, B 400 Not performing. p averages ₹800 a purchase: A 2,000 Not performing, C 500 Better although it has 2 trials
+  setP({adg: 'id'}); assert.deepEqual(Object.fromEntries(calcs.fads.fn(ads, [], camps).map((a) => [a.id, a.label])), {1: 'Better', 2: 'Not performing', 3: 'Not performing', 4: 'Better'});
+  setP({}); const A = calcs.fads.fn(ads, [], camps).find((a) => a.name === 'A'); assert.equal(A.label, 'Mixed'); assert.equal(A.parts.length, 2); assert.equal(A.spend, 8000);
 });

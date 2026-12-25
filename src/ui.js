@@ -18,7 +18,7 @@ const readUrl = () => {
   if (/^(perf|eng|del)-[ds]$/.test(q.get('tpl') || '')) o.tpl = q.get('tpl');
   if (o.tgrain) o.grain = GRAIN[o.tgrain];
   const r = q.get('range'); let d = PRESET[r] ? PRESET[r]() : [q.get('since') || '', q.get('until') || ''];
-  if (isDate(d[0]) && isDate(d[1]) && d[0] <= d[1] && d[1] <= G.today() && G.days(...d) <= 400) [o.since, o.until] = d;
+  if (isDate(d[0]) && isDate(d[1]) && d[0] <= d[1] && d[1] <= G.today() && d[0] >= document.getElementById('d-since').min) [o.since, o.until] = d;
   dash.setParams(o);
 };
 const writeUrl = () => {
@@ -118,11 +118,13 @@ dash.draw('opt', (box) => {
     all.textContent = 'Select shown'; all.onclick = () => set([...new Set([...cur, ...[...list.children].filter((l) => !l.hidden).map((l) => l.querySelector('input').value)])]);
   }
   const done = document.createElement('button'); done.type = 'button'; done.textContent = 'Done'; done.className = 'ms-done'; done.onclick = () => { box.open = false; }; bar.append(done);
-  pop.append(bar, list); const hadFocus = document.activeElement && box.contains(document.activeElement) && document.activeElement.type === 'search';
-  box.replaceChildren(sum, pop); list.scrollTop = MS.top[k] || 0; if (hadFocus && q) q.focus(); placePop(box);
+  pop.append(bar, list); const was = box.contains(document.activeElement) ? document.activeElement : null; // the redraw replaces the focused control: put focus back on its twin
+  box.replaceChildren(sum, pop); list.scrollTop = MS.top[k] || 0; placePop(box);
+  if (was) (was.type === 'search' ? q : was.type === 'checkbox' ? [...list.querySelectorAll('input')].find((i) => i.value === was.value) : was.tagName === 'BUTTON' ? [...bar.children].find((b) => b.textContent === was.textContent) : sum)?.focus({preventScroll: true});
 });
 // close an open dropdown when clicking elsewhere
 document.addEventListener('click', (e) => { if (!e.target.isConnected) return; $$('details.ms[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; }); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $$('.card.xl .xbtn').forEach((b) => { b.click(); b.focus(); }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $$('details.ms[open]').forEach((d) => { d.open = false; d.querySelector('summary')?.focus(); }); });
 // All ads: one row per unique ad (combined across campaigns) or one per campaign
 const syncAdg = () => $$('[data-adg]').forEach((b) => { const on = (P().adg || 'name') === b.dataset.adg; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
@@ -130,6 +132,9 @@ syncAdg(); $$('[data-adg]').forEach((b) => b.addEventListener('click', () => { d
 // All ads: key columns (default) or every column
 $$('[data-cols]').forEach((b) => b.addEventListener('click', () => { const key = b.dataset.cols === 'key'; $$('#ads-tw').forEach((t) => t.classList.toggle('keycols', key));
   $$('[data-cols]').forEach((x) => { const on = x.dataset.cols === b.dataset.cols; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); }); }));
+// an attribution window only changes the Results columns, so picking one shows them
+const showResults = () => { if (P().attr && P().attr !== 'default') document.querySelector('[data-cols="all"]').click(); };
+$$('#f-attr').forEach((el) => el.addEventListener('change', showResults)); showResults();
 // ---- light / dark: light unless the visitor switches ----
 const isDark = () => document.documentElement.dataset.theme === 'dark';
 const syncTheme = () => $$('#theme').forEach((b) => { b.setAttribute('aria-label', isDark() ? 'Light mode' : 'Dark mode'); b.textContent = isDark() ? '☀ Light' : '☾ Dark'; });
@@ -176,7 +181,8 @@ window.addEventListener('scroll', () => {
 }, {passive: true});
 dash.draw('scopenote', (el) => {
   const s = window.scope(), p = P(); const out = [];
-  if (s.ignored.length) out.push('Meta can’t combine ' + s.ignored.map((k) => LABEL[k]).join(', ') + ' with ' + DIMS[s.used].filter((k) => G.on(p, k)).map((k) => LABEL[k]).join(', ') + ' in one report, so ' + s.ignored.map((k) => LABEL[k]).join(', ') + ' is ignored.');
+  if (s.ignored.length && s.lower) out.push(s.ignored.map((k) => LABEL[k]).join(', ') + ' is ignored in the cards and ad tables while an ad set, ad, delivery status or format filter is on: breakdowns are loaded per campaign, not per ad.');
+  else if (s.ignored.length) out.push('Meta can’t combine ' + s.ignored.map((k) => LABEL[k]).join(', ') + ' with ' + DIMS[s.used].filter((k) => G.on(p, k)).map((k) => LABEL[k]).join(', ') + ' in one report, so ' + s.ignored.map((k) => LABEL[k]).join(', ') + ' is ignored.');
   if (s.used) out.push('Audience/platform filters apply to the KPI cards and breakdown charts; trend charts and ad tables use only campaign-level and entity filters.');
   if (s.lower) out.push('Ad set, ad, delivery status and format filters apply to KPIs and ad-level charts; trends, breakdowns and the previous-period comparison stay at campaign level.');
   if (p.attr && p.attr !== 'default') out.push('Attribution: Results and Cost per result use ' + p.attr.replace('_', '-') + '; every other conversion count uses each ad set’s own setting (7-day click).');

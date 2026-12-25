@@ -1,7 +1,7 @@
 // ===== story.js — scrollyteller facts, insights and rule-based suggestions =====
 const half = (rows, k, d) => { const full = rows.filter((r) => r.period !== G.today() && r.spend > 0); const m = Math.ceil(full.length / 2); const A = full.slice(0, m), B = full.slice(m);
   const s = (R, a, b) => { const x = R.reduce((t, r) => t + (r[a] || 0), 0), y = R.reduce((t, r) => t + (r[b] || 0), 0); return y ? x / y : null; };
-  return {a: s(A, ...d), b: s(B, ...d), a_from: (A[0] || {}).period || '', a_to: (A[A.length - 1] || {}).period || '', b_from: (B[0] || {}).period || '', b_to: (B[B.length - 1] || {}).period || ''}; };
+  return {a: s(A, ...d), b: s(B, ...d), a_from: (A[0] || {}).period || '', a_to: (A[A.length - 1] || {}).period || '', n: Math.min(...[A, B].map((R) => R.reduce((t, r) => t + (r[d[1]] || 0), 0))), b_from: (B[0] || {}).period || '', b_to: (B[B.length - 1] || {}).period || ''}; };
 const pick = (rows, k, low) => rows.filter((r) => !G.nn(r[k])).reduce((a, b) => (!a ? b : (low ? b[k] < a[k] : b[k] > a[k]) ? b : a), null) || {};
 
 dash.calc('facts_p', {
@@ -66,18 +66,24 @@ dash.calc('facts_d', {
 
 // ---- rule-based suggestions (each shows its rule and numbers) ----
 dash.calc('rules_p', {
-  title: 'Performance suggestions', description: 'Rules with editable thresholds (dashboard defaults, not Meta standards) applied to the ads and periods in scope: scale, review, check after install and rising cost per trial.',
-  inputs: ['fads', 'ftrend'],
-  fn: (fads, ftrend) => {
-    const out = []; const T = TH(); const el = fads.filter((a) => a.label !== 'Too early to say');
-    const good = el.filter((a) => a.label === 'Better').slice(0, T.scale_n), bad = el.filter((a) => a.label === 'Not performing').sort((a, b) => b.spend - a.spend).slice(0, T.review_n);
-    const nm = (a) => (a.promo_id || a.name) + ' (' + a.campaign_short + ')';
-    if (good.length) out.push({id: 'scale', kind: 'good', title: 'Candidates to scale', text: good.map((a) => nm(a) + ' at ' + G.f.inr(a.trial_cac) + ' per trial').join('; '), rule: 'Cost per trial ≤ ' + T.better + '× the account average (' + G.f.inr(el[0] ? el[0].avg_trial_cac : null) + ', all ads before filters) with ' + T.min_conv + '+ trials and the minimum sample.'});
-    if (bad.length) out.push({id: 'review', kind: 'bad', title: 'Review or pause', text: bad.map((a) => nm(a) + ': ' + G.f.inr(a.spend) + ' spent, ' + (G.nn(a.trials) ? 'no trials reported' : a.trials + ' trials') + ', ' + (G.nn(a.purchases) ? 'no purchases reported' : a.purchases + ' purchases')).join('; '), rule: 'No trials reported, or cost per trial above ' + T.worse + '× the account average, after the minimum sample.'});
-    const fl = fads.filter((a) => a.funnel_flag).slice(0, T.review_n);
+  title: 'Performance suggestions', description: 'Rules with editable thresholds (dashboard defaults, not Meta standards) applied to the campaigns, ads and periods in scope: costly campaigns, scale, review, check after install and rising cost per trial. Only campaigns and ads that are delivering are suggested.',
+  inputs: ['fads', 'ftrend', 'fcamps', 'camps'],
+  fn: (fads, ftrend, fcamps, camps) => {
+    const out = []; const T = TH();
+    // campaigns first: when a whole campaign is expensive, pausing its ads one by one is the wrong fix
+    const all = G.ratios(G.sum(camps)), costly = fcamps.map((c) => ({...c, g: goalOf(c)})).filter((c) => { const avg = all[c.g.cost]; return c.status === 'ACTIVE' && c.spend >= T.min_spend && avg && c.spend >= T.min_conv * avg && (!c[c.g.n] || c[c.g.cost] > T.worse * avg); }).sort((a, b) => b.spend - a.spend);
+    if (costly.length) out.push({id: 'camp', kind: 'bad', title: 'Campaigns costing too much', text: costly.slice(0, T.review_n).map((c) => c.campaign_short + ': ' + (c[c.g.n] ? G.f.inr(c[c.g.cost]) + ' per ' + c.g.per + ' against ' + G.f.inr(all[c.g.cost]) + ' for the account' : 'no ' + c.g.n + ' reported') + ', ROAS ' + G.f.x2(c.roas) + ', ' + G.f.pct(G.div(c.spend, all.spend)) + ' of spend').join('; '), rule: 'Active campaigns whose cost per result (what they optimise for) is above ' + T.worse + '× the account average. Check the audience, goal and budget here before pausing single ads.'});
+    // then ads, one row per campaign they run in, because that is where you would scale or pause them
+    const el = fads.flatMap((a) => a.parts || [a]).filter((a) => a.delivery === 'active').sort((a, b) => b.spend - a.spend);
+    const good = el.filter((a) => a.label === 'Better' && !costly.some((c) => c.id === a.campaign_id)).slice(0, T.scale_n), bad = el.filter((a) => a.label === 'Not performing').slice(0, T.review_n);
+    const nm = (a) => { const hook = (a.name.split('|')[2] || '').trim(); return (a.promo_id || a.name) + (hook ? ' “' + hook + '”' : '') + ' in ' + a.campaign_short; };
+    const at = (a) => ': ' + (a[a.goal.n] ? G.f.inr(a[a.goal.cost]) + ' per ' + a.goal.per + ' (campaign average ' + G.f.inr(a.goal_avg) + ')' : 'no ' + a.goal.n + ' reported from ' + G.f.inr(a.spend));
+    if (good.length) out.push({id: 'scale', kind: 'good', title: 'Candidates to scale', text: good.map((a) => nm(a) + at(a)).join('; '), rule: 'Delivering now, at ≤ ' + T.better + '× the average cost per result of its own campaign, with ' + T.min_conv + '+ results and the minimum sample; campaigns flagged as too expensive are left out.'});
+    if (bad.length) out.push({id: 'review', kind: 'bad', title: 'Review or pause', text: bad.map((a) => nm(a) + at(a)).join('; '), rule: 'Delivering now, with no results or a cost per result above ' + T.worse + '× the average of its own campaign, after the minimum sample.'});
+    const fl = el.filter((a) => a.funnel_flag).slice(0, T.review_n);
     if (fl.length) out.push({id: 'funnel', kind: 'warn', title: 'Check what happens after install', text: fl.map((a) => nm(a) + ': ' + a.installs + ' installs, ' + (a.trials || 0) + ' trials').join('; '), rule: T.fun_inst + '+ installs, CPI ≤ ' + T.fun_cpi + '× the account’s, but a trial rate under ' + T.fun_rate + '× the account’s.'});
     const h = half(ftrend, 'trial_cac', ['spend', 'trials']);
-    if (h.a && h.b && h.b >= T.rise * h.a) out.push({id: 'rising', kind: 'warn', title: 'Cost per trial is rising', text: 'From ' + G.f.inr(h.a) + ' (' + G.f.day(h.a_from) + '–' + G.f.day(h.a_to) + ') to ' + G.f.inr(h.b) + ' (' + G.f.day(h.b_from) + '–' + G.f.day(h.b_to) + '). Recent days may still gain conversions (7-day click).', rule: 'Later half of the range at least ' + T.rise + '× the earlier half (each half = its spend ÷ its trials; today left out).'});
+    if (h.a && h.b && h.n >= T.rise_n && h.b >= T.rise * h.a) out.push({id: 'rising', kind: 'warn', title: 'Cost per trial is rising', text: 'From ' + G.f.inr(h.a) + ' (' + G.f.day(h.a_from) + '–' + G.f.day(h.a_to) + ') to ' + G.f.inr(h.b) + ' (' + G.f.day(h.b_from) + '–' + G.f.day(h.b_to) + '). Recent days may still gain conversions (7-day click).', rule: 'Later half of the range at least ' + T.rise + '× the earlier half (each half = its spend ÷ its trials; ' + T.rise_n + '+ trials in each; today left out).'});
     if (!out.length) out.push({id: 'none', kind: 'flat', title: 'Nothing flagged', text: 'No ad or period crosses a rule in this selection.', rule: 'All rules checked.'});
     return out;
   },
@@ -102,26 +108,29 @@ dash.calc('rules_d', {
   inputs: ['fads', 'fplace', 'fhour', 'budget', 'fregion', 'kpi'],
   fn: (fads, fplace, fhour, budget, fregion, kpi) => {
     const out = []; const T = TH(); const k = kpi[0] || {}; const avg = k.cpi;
-    const fq = fads.filter((a) => a.impressions >= T.freq_imp && a.reach && a.impressions / a.reach > T.freq_max);
+    const fq = fads.filter((a) => a.delivery === 'active' && a.impressions >= T.freq_imp && a.reach && a.impressions / a.reach > T.freq_max);
     if (fq.length) out.push({id: 'freq', kind: 'warn', title: 'Ads shown too often', text: fq.slice(0, 4).map((a) => (a.promo_id || a.name) + ' (' + (a.impressions / a.reach).toFixed(1) + '×)').join(', '), rule: 'Frequency above ' + T.freq_max + ' impressions per person, ads with ' + G.f.int(T.freq_imp) + '+ impressions.'});
-    const pc = G.group(fplace, (r) => r.platform + ' › ' + r.placement).filter((x) => x.installs >= T.pl_inst && avg && x.cpi <= T.pl_cpi * avg).sort((a, b) => a.cpi - b.cpi);
-    if (pc.length) out.push({id: 'place', kind: 'good', title: 'Placements delivering cheaply', text: pc.slice(0, 3).map((x) => x.key + ' at ' + G.f.inr2(x.cpi) + ' per install').join('; '), rule: 'CPI ≤ ' + T.pl_cpi + '× the scope average (' + G.f.inr2(avg) + ') with ' + T.pl_inst + '+ installs.'});
+    const tc = k.trial_cac, holds = (x) => tc && x.trial_cac && x.trial_cac <= tc; // cheap installs only count when trials are no dearer
+    const pc = G.group(fplace, (r) => r.platform + ' › ' + r.placement).filter((x) => x.installs >= T.pl_inst && avg && x.cpi <= T.pl_cpi * avg && holds(x)).sort((a, b) => a.cpi - b.cpi);
+    if (pc.length) out.push({id: 'place', kind: 'good', title: 'Placements delivering cheaply', text: pc.slice(0, 3).map((x) => x.key + ' at ' + G.f.inr2(x.cpi) + ' per install and ' + G.f.inr(x.trial_cac) + ' per trial').join('; '), rule: 'CPI ≤ ' + T.pl_cpi + '× the scope average (' + G.f.inr2(avg) + ') with ' + T.pl_inst + '+ installs, and cost per trial no higher than the average (' + G.f.inr(tc) + ').'});
     const hr = G.group(fhour, 'hour').filter((x) => x.installs >= T.hr_inst); const ha = G.div(hr.reduce((s, x) => s + x.spend, 0), hr.reduce((s, x) => s + x.installs, 0));
     const ch = hr.filter((x) => ha && x.cpi <= T.hr_cpi * ha).sort((a, b) => a.cpi - b.cpi);
-    if (ch.length) out.push({id: 'hours', kind: 'good', title: 'Cheaper hours (IST)', text: ch.slice(0, 4).map((x) => G.f.hr(x.key) + ' (' + G.f.inr2(x.cpi) + ')').join(', '), rule: 'Account-level CPI ≤ ' + T.hr_cpi + '× the all-hours average (' + G.f.inr2(ha) + ') with ' + T.hr_inst + '+ installs.'});
+    if (ch.length) out.push({id: 'hours', kind: 'flat', title: 'Cheaper hours (IST)', text: ch.slice(0, 4).map((x) => G.f.hr(x.key) + ' (' + G.f.inr2(x.cpi) + ')').join(', ') + '. For information: check that your budget type allows ad scheduling before acting on it.', rule: 'Account-level CPI ≤ ' + T.hr_cpi + '× the all-hours average (' + G.f.inr2(ha) + ') with ' + T.hr_inst + '+ installs.'});
     const ub = budget.filter((b) => b.status === 'ACTIVE' && b.utilisation !== null && b.utilisation < T.bud_util && b.days >= T.bud_days);
     if (ub.length) out.push({id: 'budget', kind: 'warn', title: 'Budgets not being spent', text: ub.slice(0, 4).map((b) => (b.name || '').replace(/^[^|]*\|/, '') + ' ' + G.f.pct(b.utilisation)).join(', '), rule: 'Active entity spent under ' + G.f.pct(T.bud_util) + ' of today’s daily budget × days run (' + T.bud_days + '+ days).'});
-    const rg = G.group(fregion, 'region').filter((x) => x.installs >= T.rg_inst && avg && x.cpi <= T.rg_cpi * avg).sort((a, b) => a.cpi - b.cpi);
-    if (rg.length) out.push({id: 'geo', kind: 'good', title: 'States with cheaper installs', text: rg.slice(0, 4).map((x) => x.key + ' ' + G.f.inr2(x.cpi)).join(', '), rule: 'CPI ≤ ' + T.rg_cpi + '× the scope average with ' + T.rg_inst + '+ installs.'});
-    out.push({id: 'aud', kind: 'flat', title: 'Estimated audience size', text: 'Not available: the Meta Ads connector has no audience-size estimate.', rule: 'Shown so the gap is visible.'});
+    const rg = G.group(fregion, 'region').filter((x) => x.installs >= T.rg_inst && avg && x.cpi <= T.rg_cpi * avg && holds(x)).sort((a, b) => a.cpi - b.cpi);
+    if (rg.length) out.push({id: 'geo', kind: 'good', title: 'States with cheaper installs', text: rg.slice(0, 4).map((x) => x.key + ' ' + G.f.inr2(x.cpi) + ' per install, ' + G.f.inr(x.trial_cac) + ' per trial').join('; '), rule: 'CPI ≤ ' + T.rg_cpi + '× the scope average with ' + T.rg_inst + '+ installs, and cost per trial no higher than the average.'});
+    if (!out.length) out.push({id: 'none', kind: 'flat', title: 'Nothing flagged', text: 'No delivery rule is crossed in this selection.', rule: 'All rules checked.'});
     return out;
   },
 });
 dash.draw('rules', (el) => {
   const d = dash.data(el.dataset.k); if (!C.state(el, d.status, !d.data.length)) return;
+  const k = dash.data('kpi').data[0] || {}, none = k.spend || k.impressions ? {id: 'none', kind: 'good', title: 'Nothing needs attention', text: 'No rule is crossed in this selection.', rule: 'thresholds are under “How every number is calculated”.'}
+    : {id: 'empty', kind: 'warn', title: 'No data for this selection', text: 'Nothing was delivered for these dates and filters. Try a wider date range or clear a filter.'};
   const real = d.data.filter((r) => r.kind !== 'flat'); // the dashboard's short list leaves out notes that need no action
-  el.replaceChildren(...(el.dataset.max ? (real.length ? real : [{id: 'none', kind: 'good', title: 'Nothing needs attention', text: 'No rule is crossed in this selection.', rule: 'thresholds are under “How every number is calculated”.'}]).slice(0, +el.dataset.max) : d.data).map((r) => { const c = document.createElement('div'); c.className = 'rule ' + r.kind; c.dataset.key = r.id;
-    const h = document.createElement('b'); h.textContent = r.title; const t = document.createElement('p'); t.textContent = r.text; const s = document.createElement('small'); s.textContent = 'Rule: ' + r.rule; c.append(h, t, s); return c; }));
+  el.replaceChildren(...(el.dataset.max ? (real.length ? real : [none]).slice(0, +el.dataset.max) : d.data).map((r) => { const c = document.createElement('div'); c.className = 'rule ' + r.kind; c.dataset.key = r.id;
+    const h = document.createElement('b'); h.textContent = r.title; const li = r.text.split('; '), t = document.createElement(li.length > 1 ? 'ul' : 'p'); if (li.length > 1) t.append(...li.map((x) => { const i = document.createElement('li'); i.textContent = x; return i; })); else t.textContent = r.text; const s = document.createElement('small'); s.textContent = 'Rule: ' + r.rule; c.append(h, t); if (r.rule) c.append(s); return c; }));
 });
 
 // ---- extra story charts ----

@@ -1,6 +1,6 @@
 // ===== demo.js — a seeded, fictional Meta Ads account in the Meta Ads connector's answer shape =====
 // "Notely" is a made-up Android subscription app. Every number is generated: the same dates always give the same data.
-// Answers come out exactly as the page's loaders expect from the connector (money as {value, unit}, counts as strings,
+// Answers come out as the page's loaders expect them from the connector (money as {value, unit}, counts as strings,
 // structured results, actions with no events left out as null), so the real parsing code runs on them.
 (function () {
   const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
@@ -23,8 +23,9 @@
     ['2381000000000106', 'TrialScale2_Notely', 'trial', 3000, 18, null, 70, '7d_click'],
   ].map(([id, short, goal, budget, start, stop, cpm, attr], i) => ({id, short, goal, budget, cpm, attr, start: add(T, -start), stop: stop === null ? null : add(T, -stop),
     name: 'META|' + (budget ? 'CBO' : 'ABO') + '|IN|EN|android|app|subs|' + short + '|' + goal + '|' + add(T, -start).slice(5), idx: i}));
+  const HOOKS = ['Notes from a lecture', 'Exam week plan', 'Messy desk, tidy notes', 'Scan a whiteboard', 'Study with me', 'Voice to notes', 'One app for class', 'Topper’s routine', 'Before and after', 'Free trial offer', 'Yearly plan saving', 'Student review', 'Come back offer', 'App tour', 'Install in 10 seconds', 'Works offline'];
   const CREATIVE = Array.from({length: 16}, (_, i) => { const n = 'NT' + String(i + 1).padStart(3, '0');
-    return {code: n, name: 'Notely_android|' + n, ctr: 0.0035 + rnd('ctr' + n) * 0.006, inst: 0.25 + rnd('ins' + n) * 0.2, trial: 0.05 + rnd('tr' + n) * 0.09, video: i % 5 !== 3}; });
+    return {code: n, name: 'Notely_android|' + n + '|' + HOOKS[i], ctr: 0.0035 + rnd('ctr' + n) * 0.006, inst: 0.25 + rnd('ins' + n) * 0.2, trial: 0.05 + rnd('tr' + n) * 0.09, video: i % 5 !== 3}; });
   // ad sets and ads: which creatives run in which campaign (several run in more than one, like a real account)
   const PLAN = {0: [[0, 1, 2, 5]], 1: [[0], [1], [2], [3], [4], [5], [6], [7], [8], [9]], 2: [[0, 2, 10, 11]], 3: [[2, 11, 12]], 4: [[13, 14, 15]], 5: [[0, 5, 6, 9]]};
   const ADSETS = [], ADS = [];
@@ -33,20 +34,23 @@
     ADSETS.push(s);
     crs.forEach((k, m) => ADS.push({id: String(BigInt(s.id) * 100n + BigInt(m)), adset: s, campaign: c, cr: CREATIVE[k], weight: 0.5 + rnd('w' + s.id + k)}));
   }));
-  for (const c of C) { const ads = ADS.filter((a) => a.campaign === c), w = ads.reduce((x, a) => x + a.weight, 0); ads.forEach((a) => { a.share = a.weight / w; }); }
-  for (const s of ADSETS) { if (!s.budget) continue; const ads = ADS.filter((a) => a.adset === s); ads.forEach((a) => { a.share = 1 / ads.length; }); }
+  // about one ad in five was switched off part-way: it stops spending that day and its budget moves to the ads still running
+  for (const a of ADS) { const c = a.campaign, off = rnd('dl' + a.id) >= 0.8 && add(T, -(6 + Math.floor(rnd('off' + a.id) * 12))); a.stop = c.stop || (off && off > c.start ? off : null); }
+  const runs = (a, d) => d >= a.campaign.start && (!a.stop || d <= a.stop) && d <= T;
+  const shareOf = (a, d) => a.weight / ADS.filter((x) => (a.adset.budget ? x.adset === a.adset : x.campaign === a.campaign) && runs(x, d)).reduce((t, x) => t + x.weight, 0);
+  for (const s of ADSETS) { const ads = ADS.filter((a) => a.adset === s); s.stop = ads.every((a) => a.stop) ? ads.map((a) => a.stop).sort().pop() : null; }
   const budgetOf = (a) => a.adset.budget || a.campaign.budget;
 
   // ---- one ad, one day: every count Meta would report ----
   const memo = new Map();
   const day = (a, d) => {
     const k = a.id + d; if (memo.has(k)) return memo.get(k);
-    const c = a.campaign, live = d >= c.start && (!c.stop || d <= c.stop) && d <= T, r = {};
-    const lag = !live && c.stop && d > c.stop && d <= add(c.stop, 7); // conversions credited after the campaign stopped
+    const c = a.campaign, live = runs(a, d), r = {};
+    const lag = !live && a.stop && d > a.stop && d <= add(a.stop, 7); // conversions credited after the ad stopped
     if (live) {
       const dow = [0.9, 1.05, 1.05, 1, 1.05, 1.1, 0.95][new Date(d + 'T00:00:00Z').getUTCDay()];
       const part = d === T ? 0.45 : 1; // today is a part-day
-      r.spend = Math.round(budgetOf(a) * a.share * 0.92 * dow * part * jitter('s' + k, 0.18) * 100) / 100;
+      r.spend = Math.round(budgetOf(a) * shareOf(a, d) * 0.92 * dow * part * jitter('s' + k, 0.18) * 100) / 100;
       r.impressions = Math.round(r.spend / (c.cpm * jitter('m' + k, 0.15)) * 1000);
       r.link_click = Math.round(r.impressions * a.cr.ctr * jitter('l' + k, 0.2));
       r.clicks = Math.round(r.link_click * (1.15 + rnd('c' + k) * 0.15));
@@ -62,15 +66,15 @@
       if (a.cr.video) { r.plays = Math.round(r.impressions * 0.62); const keep = 0.08 + rnd('k' + a.cr.code) * 0.08; r.p25 = Math.round(r.plays * keep * 1.6); r.p50 = Math.round(r.p25 * 0.6); r.p75 = Math.round(r.p50 * 0.45); r.p95 = Math.round(r.p75 * 0.5); r.p100 = Math.round(r.p95 * 0.85);
         r.thru = Math.round(r.plays * keep * 0.9); r.plays3s = Math.round(r.plays * 0.25); r.watch = Math.round(3 + keep * 20); }
     } else if (lag) {
-      const f = Math.max(0, 1 - (Date.parse(d) - Date.parse(c.stop)) / (8 * 864e5)), base = day(a, c.stop);
+      const f = Math.max(0, 1 - (Date.parse(d) - Date.parse(a.stop)) / (8 * 864e5)), base = day(a, a.stop);
       r.spend = 0; r.impressions = 0; r.clicks = 0; r.mobile_app_install = Math.round((base.mobile_app_install || 0) * 0.08 * f); r.trials = Math.round((base.trials || 0) * 0.25 * f);
       r.omni_purchase = Math.round((base.omni_purchase || 0) * 0.4 * f + (rnd('lp' + k) < 0.4 * f ? 1 : 0)); r.value = r.omni_purchase * PRICE.quarter;
     }
     memo.set(k, r); return r;
   };
   const SUMK = ['spend', 'impressions', 'link_click', 'clicks', 'outbound_clicks', 'mobile_app_install', 'trials', 'omni_purchase', 'value', 'post_engagement', 'post_reaction', 'comment', 'post_save', 'post_shares', 'plays', 'p25', 'p50', 'p75', 'p95', 'p100', 'thru', 'plays3s'];
-  const total = (ads, days, share = () => 1) => { const t = {}; let w = 0, wp = 0;
-    for (const a of ads) for (const d of days) { const r = day(a, d), s = share(a, d); for (const k of SUMK) if (r[k] !== undefined) t[k] = (t[k] || 0) + r[k] * s; if (r.watch) { w += r.watch * r.plays * s; wp += r.plays * s; } }
+  const total = (ads, days) => { const t = {}; let w = 0, wp = 0;
+    for (const a of ads) for (const d of days) { const r = day(a, d); for (const k of SUMK) if (r[k] !== undefined) t[k] = (t[k] || 0) + r[k]; if (r.watch) { w += r.watch * r.plays; wp += r.plays; } }
     for (const k of SUMK) if (t[k] !== undefined) t[k] = k === 'spend' || k === 'value' ? Math.round(t[k] * 100) / 100 : Math.round(t[k]);
     if (wp) t.watch = Math.round(w / wp); t.ndays = days.length; return t; };
   // reach is not additive: people see an ad more often the longer it runs, and audiences overlap across campaigns
@@ -99,10 +103,10 @@
   };
   const camInfo = (c) => ({id: c.id, name: c.name, objective: 'OUTCOME_APP_PROMOTION', effective_status: c.stop ? 'PAUSED' : 'ACTIVE', attribution_setting: c.attr, start_time: c.start + 'T00:00:00+0530',
     ...(c.stop ? {stop_time: c.stop + 'T23:59:59+0530'} : {}), ...(c.budget ? {daily_budget: inr(c.budget), budget_remaining: inr(c.budget)} : {})});
-  const setInfo = (s) => ({id: s.id, name: s.name, campaign_id: s.campaign.id, campaign_name: s.campaign.name, effective_status: s.campaign.stop ? 'PAUSED' : 'ACTIVE', attribution_setting: s.campaign.attr,
-    optimization_goal: {trial: 'APP_INSTALLS_AND_OFFSITE_CONVERSIONS', purchase: 'OFFSITE_CONVERSIONS', install: 'APP_INSTALLS'}[s.campaign.goal], start_time: s.campaign.start + 'T00:00:00+0530', ...(s.budget ? {daily_budget: inr(s.budget)} : {})});
+  const setInfo = (s) => ({id: s.id, name: s.name, campaign_id: s.campaign.id, campaign_name: s.campaign.name, effective_status: s.stop ? 'PAUSED' : 'ACTIVE', attribution_setting: s.campaign.attr,
+    optimization_goal: {trial: 'APP_INSTALLS_AND_OFFSITE_CONVERSIONS', purchase: 'OFFSITE_CONVERSIONS', install: 'APP_INSTALLS'}[s.campaign.goal], start_time: s.campaign.start + 'T00:00:00+0530', ...(s.stop ? {end_time: s.stop + 'T23:59:59+0530'} : {}), ...(s.budget ? {daily_budget: inr(s.budget)} : {})});
   const adInfo = (a) => ({id: a.id, name: a.cr.name, campaign_id: a.campaign.id, campaign_name: a.campaign.name, adset_id: a.adset.id, adset_name: a.adset.name, creative_id: 'cr' + a.cr.code, objective: 'OUTCOME_APP_PROMOTION',
-    attribution_setting: a.campaign.attr, effective_status: a.campaign.stop ? 'PAUSED' : 'ACTIVE', delivery: {status: a.campaign.stop ? 'inactive' : rnd('dl' + a.id) < 0.8 ? 'active' : 'inactive'}});
+    attribution_setting: a.campaign.attr, effective_status: a.stop ? 'PAUSED' : 'ACTIVE', delivery: {status: a.stop ? 'inactive' : 'active'}});
 
   // ---- breakdown shares (each set adds up to 1) ----
   const SPLIT = {
@@ -120,15 +124,21 @@
     for (const b of bds) out = out.flatMap(([o, s]) => { const list = b === 'platform_position' ? SPLIT.platform_position[o.publisher_platform] || [['feed', 1]] : SPLIT[b]; return list.map(([v, w]) => [{...o, [b]: v}, s * w]); });
     return out;
   };
-  // how well each breakdown value converts and engages, scaled so the share-weighted average is 1 (breakdowns keep the account's totals)
-  const CLICKS = ['link_click', 'clicks', 'outbound_clicks', 'mobile_app_install', 'trials', 'omni_purchase', 'value'], ENGAGE = ['post_engagement', 'post_reaction', 'post_save', 'post_shares'];
-  const quality = (list) => { // list: [[dims, share], …] -> [[dims, share, click factor, engagement factor], …]
+  // how well each breakdown value converts and engages: [[dims, share], …] -> [[dims, share, click factor, engagement factor], …],
+  // scaled so the shares and the share-weighted factors add up to exactly 1
+  const CLICKS = ['link_click', 'clicks', 'outbound_clicks', 'mobile_app_install', 'trials', 'omni_purchase'], ENGAGE = ['post_engagement', 'post_reaction', 'post_save', 'post_shares'];
+  const quality = (list) => {
     const q = (kind, dims) => Object.entries(dims).reduce((x, [b, v]) => x * (0.72 + 0.6 * rnd(kind + b + (b === 'platform_position' ? dims.publisher_platform : '') + v)), 1);
-    const rows = list.map(([dims, s]) => [dims, s, q('cq', dims), q('eq', dims)]); const W = rows.reduce((x, r) => x + r[1], 0) || 1;
-    const mc = rows.reduce((x, r) => x + r[1] * r[2], 0) / W, me = rows.reduce((x, r) => x + r[1] * r[3], 0) / W; return rows.map(([d, s, c, e]) => [d, s, c / mc, e / me]); };
-  const applyQ = (t, c, e) => { for (const k of CLICKS) if (t[k]) t[k] = Math.round(t[k] * c); for (const k of ENGAGE) if (t[k]) t[k] = Math.round(t[k] * e); return t; };
+    const W = list.reduce((x, r) => x + r[1], 0), rows = list.map(([dims, s]) => [dims, s / W, q('cq', dims), q('eq', dims)]);
+    const mc = rows.reduce((x, r) => x + r[1] * r[2], 0), me = rows.reduce((x, r) => x + r[1] * r[3], 0); return rows.map(([o, s, c, e]) => [o, s, c / mc, e / me]); };
+  // divide a total over breakdown rows; each row's rounding error is carried to the next, so the rows add back up to the total exactly
+  const divide = (t, parts, key) => { const carry = Object.fromEntries(SUMK.map((k) => [k, k === 'spend' ? 0 : rnd('cy' + key + k) - 0.5]));
+    return parts.map(([, s, c, e]) => { const o = {ndays: t.ndays, watch: t.watch};
+      for (const k of SUMK) { if (t[k] === undefined || k === 'value') continue; const u = k === 'spend' ? 100 : 1, x = t[k] * s * (CLICKS.includes(k) ? c : ENGAGE.includes(k) ? e : 1) + carry[k]; o[k] = Math.round(x * u) / u; carry[k] = x - o[k]; }
+      if (t.value !== undefined) o.value = t.omni_purchase ? Math.round(t.value * o.omni_purchase / t.omni_purchase * 100) / 100 : 0; // money follows the purchases
+      return o; }); };
+  const empty = (t) => SUMK.every((k) => !t[k]);
   const HOURS = Array.from({length: 24}, (_, h) => 0.4 + Math.sin(((h - 6) / 24) * Math.PI * 2) * 0.25 + (h >= 19 && h <= 23 ? 0.45 : 0) + (h < 6 ? -0.1 : 0));
-  const HSUM = HOURS.reduce((a, b) => a + b, 0);
   const HQ = quality(HOURS.map((s, h) => [{hour: h}, s]));
 
   // ---- periods: whole range, days, weeks or months ----
@@ -146,12 +156,13 @@
     const out = [];
     for (const [info, ads, goal, key] of ENT[level]()) for (const [ps, pu, days] of periods(since, until, grain)) {
       if (bds.includes('hourly_stats_aggregated_by_advertiser_time_zone')) {
-        for (const d of days) for (let h = 0; h < 24; h++) { const t = applyQ(total(ads, [d], () => HOURS[h] / HSUM), HQ[h][2], HQ[h][3]); if (!t.impressions && !t.omni_purchase) continue;
-          out.push({...info, ...row(t, level, goal, wins, key + d + h), date_start: d, date_stop: d, hourly_stats_aggregated_by_advertiser_time_zone: String(h).padStart(2, '0') + ':00:00 - ' + String(h).padStart(2, '0') + ':59:59'}); }
+        for (const d of days) divide(total(ads, [d]), HQ, key + d).forEach((t, h) => { if (empty(t)) return;
+          out.push({...info, ...row(t, level, goal, wins, key + d + h), date_start: d, date_stop: d, hourly_stats_aggregated_by_advertiser_time_zone: String(h).padStart(2, '0') + ':00:00 - ' + String(h).padStart(2, '0') + ':59:59'}); });
         continue;
       }
-      for (const [dims, share, qc, qe] of quality(combos(bds.filter((b) => b !== 'action_reaction')))) {
-        const split = Object.keys(dims).length > 0, t = total(ads, days, () => split ? share * jitter(key + JSON.stringify(dims), 0.08) : 1); if (split) applyQ(t, qc, qe); // noise only within breakdowns, so levels add up if (!t.impressions && !t.omni_purchase && !t.trials && Object.keys(dims).length) continue;
+      const parts = quality(combos(bds.filter((b) => b !== 'action_reaction')).map(([o, s]) => [o, s * jitter(key + JSON.stringify(o), 0.08)])), ts = divide(total(ads, days), parts, key + ps);
+      for (const [i, [dims]] of parts.entries()) {
+        const t = ts[i]; if (parts.length > 1 && empty(t)) continue;
         const r = {...info, ...row(t, level, goal, wins, key + ps + JSON.stringify(dims)), ...dims, date_start: ps, date_stop: pu};
         if (level === 'ad_account' && !bds.length) r.reach = String(Math.round(+r.reach * overlap)), r.frequency = +r.reach ? (t.impressions / +r.reach).toFixed(6) : '0';
         if (bds.includes('action_reaction')) for (const [rk, w] of [['like', 0.78], ['love', 0.12], ['care', 0.03], ['haha', 0.04], ['wow', 0.02], ['sad', 0.005], ['angry', 0.005]]) r['post_reaction:' + rk] = String(Math.round((t.post_reaction || 0) * w));
@@ -178,5 +189,5 @@
     A.creatives = [JSON.stringify({ad_creatives: CREATIVE.map((c) => ({id: 'cr' + c.code, name: c.code, object_type: c.video ? 'VIDEO' : 'PHOTO'}))}), {}];
     return A;
   };
-  window.DEMO = {answers, today, add, campaigns: C, ads: ADS, creatives: CREATIVE};
+  window.DEMO = {generated: true, answers, today, add, campaigns: C, ads: ADS, creatives: CREATIVE};
 })();
