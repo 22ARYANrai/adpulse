@@ -11,6 +11,7 @@
   const rnd = (key) => { let t = hash(key) + 0x6d2b79f5; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const jitter = (key, amt) => 1 + (rnd(key) * 2 - 1) * amt;
   const T = today();
+  const PRICE = {quarter: 399, year: 1499}; // the fictional app's plans, in rupees
 
   // ---- the fictional account ----
   const C = [ // id, short name, goal, budget/day (CBO) or null (ABO), start (days ago), stop (days ago or null), CPM, attribution
@@ -54,7 +55,7 @@
       const tr = c.goal === 'trial' ? 1.15 : c.goal === 'purchase' ? 0.6 : 0.8;
       r.trials = Math.round(r.mobile_app_install * a.cr.trial * tr * jitter('t' + k, 0.35));
       r.omni_purchase = Math.round(r.trials * (c.goal === 'purchase' ? 0.55 : 0.28) * jitter('p' + k, 0.4) + (c.goal === 'purchase' && rnd('pp' + k) < 0.3 ? 1 : 0));
-      r.value = r.omni_purchase * (rnd('v' + k) < 0.7 ? 149 : 299);
+      r.value = r.omni_purchase * (rnd('v' + k) < 0.7 ? PRICE.quarter : PRICE.year);
       r.post_engagement = Math.round(r.impressions * (0.12 + rnd('e' + a.cr.code) * 0.08));
       r.post_reaction = Math.round(r.post_engagement * 0.016 * jitter('r' + k, 0.3));
       r.comment = rnd('cm' + k) < 0.12 ? 1 : 0; r.post_save = Math.round(r.post_engagement * 0.0004 * jitter('sv' + k, 0.5)); r.post_shares = Math.round(r.post_engagement * 0.002);
@@ -63,7 +64,7 @@
     } else if (lag) {
       const f = Math.max(0, 1 - (Date.parse(d) - Date.parse(c.stop)) / (8 * 864e5)), base = day(a, c.stop);
       r.spend = 0; r.impressions = 0; r.clicks = 0; r.mobile_app_install = Math.round((base.mobile_app_install || 0) * 0.08 * f); r.trials = Math.round((base.trials || 0) * 0.25 * f);
-      r.omni_purchase = Math.round((base.omni_purchase || 0) * 0.4 * f + (rnd('lp' + k) < 0.4 * f ? 1 : 0)); r.value = r.omni_purchase * 149;
+      r.omni_purchase = Math.round((base.omni_purchase || 0) * 0.4 * f + (rnd('lp' + k) < 0.4 * f ? 1 : 0)); r.value = r.omni_purchase * PRICE.quarter;
     }
     memo.set(k, r); return r;
   };
@@ -119,8 +120,16 @@
     for (const b of bds) out = out.flatMap(([o, s]) => { const list = b === 'platform_position' ? SPLIT.platform_position[o.publisher_platform] || [['feed', 1]] : SPLIT[b]; return list.map(([v, w]) => [{...o, [b]: v}, s * w]); });
     return out;
   };
+  // how well each breakdown value converts and engages, scaled so the share-weighted average is 1 (breakdowns keep the account's totals)
+  const CLICKS = ['link_click', 'clicks', 'outbound_clicks', 'mobile_app_install', 'trials', 'omni_purchase', 'value'], ENGAGE = ['post_engagement', 'post_reaction', 'post_save', 'post_shares'];
+  const quality = (list) => { // list: [[dims, share], …] -> [[dims, share, click factor, engagement factor], …]
+    const q = (kind, dims) => Object.entries(dims).reduce((x, [b, v]) => x * (0.72 + 0.6 * rnd(kind + b + (b === 'platform_position' ? dims.publisher_platform : '') + v)), 1);
+    const rows = list.map(([dims, s]) => [dims, s, q('cq', dims), q('eq', dims)]); const W = rows.reduce((x, r) => x + r[1], 0) || 1;
+    const mc = rows.reduce((x, r) => x + r[1] * r[2], 0) / W, me = rows.reduce((x, r) => x + r[1] * r[3], 0) / W; return rows.map(([d, s, c, e]) => [d, s, c / mc, e / me]); };
+  const applyQ = (t, c, e) => { for (const k of CLICKS) if (t[k]) t[k] = Math.round(t[k] * c); for (const k of ENGAGE) if (t[k]) t[k] = Math.round(t[k] * e); return t; };
   const HOURS = Array.from({length: 24}, (_, h) => 0.4 + Math.sin(((h - 6) / 24) * Math.PI * 2) * 0.25 + (h >= 19 && h <= 23 ? 0.45 : 0) + (h < 6 ? -0.1 : 0));
   const HSUM = HOURS.reduce((a, b) => a + b, 0);
+  const HQ = quality(HOURS.map((s, h) => [{hour: h}, s]));
 
   // ---- periods: whole range, days, weeks or months ----
   const periods = (s, u, grain) => {
@@ -137,12 +146,12 @@
     const out = [];
     for (const [info, ads, goal, key] of ENT[level]()) for (const [ps, pu, days] of periods(since, until, grain)) {
       if (bds.includes('hourly_stats_aggregated_by_advertiser_time_zone')) {
-        for (const d of days) for (let h = 0; h < 24; h++) { const t = total(ads, [d], () => HOURS[h] / HSUM); if (!t.impressions && !t.omni_purchase) continue;
+        for (const d of days) for (let h = 0; h < 24; h++) { const t = applyQ(total(ads, [d], () => HOURS[h] / HSUM), HQ[h][2], HQ[h][3]); if (!t.impressions && !t.omni_purchase) continue;
           out.push({...info, ...row(t, level, goal, wins, key + d + h), date_start: d, date_stop: d, hourly_stats_aggregated_by_advertiser_time_zone: String(h).padStart(2, '0') + ':00:00 - ' + String(h).padStart(2, '0') + ':59:59'}); }
         continue;
       }
-      for (const [dims, share] of combos(bds.filter((b) => b !== 'action_reaction'))) {
-        const t = total(ads, days, () => Object.keys(dims).length ? share * jitter(key + JSON.stringify(dims), 0.08) : 1); // noise only within breakdowns, so levels add up if (!t.impressions && !t.omni_purchase && !t.trials && Object.keys(dims).length) continue;
+      for (const [dims, share, qc, qe] of quality(combos(bds.filter((b) => b !== 'action_reaction')))) {
+        const split = Object.keys(dims).length > 0, t = total(ads, days, () => split ? share * jitter(key + JSON.stringify(dims), 0.08) : 1); if (split) applyQ(t, qc, qe); // noise only within breakdowns, so levels add up if (!t.impressions && !t.omni_purchase && !t.trials && Object.keys(dims).length) continue;
         const r = {...info, ...row(t, level, goal, wins, key + ps + JSON.stringify(dims)), ...dims, date_start: ps, date_stop: pu};
         if (level === 'ad_account' && !bds.length) r.reach = String(Math.round(+r.reach * overlap)), r.frequency = +r.reach ? (t.impressions / +r.reach).toFixed(6) : '0';
         if (bds.includes('action_reaction')) for (const [rk, w] of [['like', 0.78], ['love', 0.12], ['care', 0.03], ['haha', 0.04], ['wow', 0.02], ['sad', 0.005], ['angry', 0.005]]) r['post_reaction:' + rk] = String(Math.round((t.post_reaction || 0) * w));

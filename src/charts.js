@@ -2,6 +2,8 @@
 window.C = (() => {
   const col = (i) => dash.colors[i % dash.colors.length];
   const W0 = (el) => Math.max(260, el.clientWidth || 600);
+  const H0 = (el, h) => (el.closest('.card.xl') ? Math.max(h, Math.round(window.innerHeight * 0.62)) : h); // an expanded card gets a taller chart
+  const tw = (s) => String(s ?? '').length * 6.9; // label width estimate (px at the chart font size), a little generous
   const reduce = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   // loading / error / empty / not-available states; returns true when the chart can draw
   const state = (el, s, empty) => {
@@ -32,7 +34,7 @@ window.C = (() => {
     el.replaceChildren();
     const series = o.series; const prev = o.prev || [];
     legend(el, [...series.map((s, i) => ({label: s.label + (s.axis === 'r' ? ' (right axis)' : ''), color: s.color || col(i)})), ...(prev.length && o.prevKey ? [{label: o.prevLabel || 'Previous period', color: 'var(--cds-chart-muted)', dash: true}] : [])]);
-    const W = W0(el), H = o.h || 260, m = {l: 58, r: series.some((s) => s.axis === 'r') ? 58 : 14, t: 10, b: 38};
+    const W = W0(el), H = H0(el, o.h || 270), m = {l: 66, r: series.some((s) => s.axis === 'r') ? 76 : 14, t: 10, b: 38};
     const svg = d3.select(el).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', o.aria);
     const x = d3.scaleBand().domain(rows.map((r) => r[o.x])).range([m.l, W - m.r]).padding(0.25);
     const ax = (side) => { const ss = series.filter((s) => (s.axis || 'l') === side); if (!ss.length) return null; const mx = d3.max([...rows, ...(side === 'l' && o.prevKey ? prev : [])], (r) => d3.max(ss, (s) => r[s.key] || 0)) || 1; return {ss, y: d3.scaleLinear().domain([0, mx]).nice(4).range([H - m.b, m.t]), fmt: ss[0].fmt}; };
@@ -43,7 +45,7 @@ window.C = (() => {
     svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(x.domain().filter((_, i) => i % step === 0)).tickFormat(o.xfmt || ((d) => d))).call(axisStyle);
     if (o.xl) svg.append('text').attr('class', 'atitle').attr('x', (m.l + W - m.r) / 2).attr('y', H - 4).attr('text-anchor', 'middle').text(o.xl);
     if (L && o.yl) svg.append('text').attr('class', 'atitle').attr('transform', `translate(12,${(H - m.b + m.t) / 2}) rotate(-90)`).attr('text-anchor', 'middle').text(o.yl);
-    if (R && o.yr) svg.append('text').attr('class', 'atitle').attr('transform', `translate(${W - 8},${(H - m.b + m.t) / 2}) rotate(90)`).attr('text-anchor', 'middle').text(o.yr);
+    if (R && o.yr) svg.append('text').attr('class', 'atitle').attr('transform', `translate(${W - 14},${(H - m.b + m.t) / 2}) rotate(90)`).attr('text-anchor', 'middle').text(o.yr);
     const bars = series.filter((s) => s.type === 'bar'); const bw = x.bandwidth() / Math.max(1, bars.length);
     series.forEach((s, i) => {
       const A = (s.axis || 'l') === 'r' ? R : L; const c = s.color || col(i); const cx = (r) => x(r[o.x]) + x.bandwidth() / 2;
@@ -76,15 +78,17 @@ window.C = (() => {
   // horizontal bars with labels above each bar
   const hbar = (el, rows, o) => {
     el.replaceChildren(); if (o.legend) legend(el, o.legend);
-    const W = W0(el), rh = 36, H = rows.length * rh + (o.ref ? 22 : 6);
-    const mx = d3.max(rows, (r) => r.value ?? 0) || 1;
-    const x = d3.scaleLinear().domain([0, Math.max(mx, o.ref || 0) * 1.1]).range([0, W - 84]);
+    const val = (r) => (r.value === null ? 'n/a' : o.fmt(r.value)), full = (r) => val(r) + (r.sub ? '  ·  ' + r.sub : '');
+    const W = W0(el), below = d3.max(rows, (r) => tw(full(r))) > W * 0.4 && rows.some((r) => r.sub), rh = below ? 52 : 36, H = rows.length * rh + (o.ref ? 22 : 6);
+    const room = d3.max(rows, (r) => tw(below ? val(r) : full(r))) + 12; const mx = d3.max(rows, (r) => r.value ?? 0) || 1;
+    const x = d3.scaleLinear().domain([0, Math.max(mx, o.ref || 0)]).range([0, Math.max(60, W - room)]);
     const svg = d3.select(el).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', o.aria);
     const t = tipper(el, W);
     const g = svg.selectAll('g.r').data(rows).join('g').attr('class', 'r').attr('transform', (_, i) => `translate(0,${i * rh})`);
     g.append('text').attr('class', 'plabel').attr('x', 0).attr('y', 11).text((r) => r.label);
     g.append('rect').attr('class', 'hb').attr('x', 0).attr('y', 16).attr('height', 12).attr('rx', 6).attr('width', (r) => Math.max(2, x(r.value ?? 0))).style('fill', (r, i) => r.color || o.color || col(0)).style('opacity', (r) => (r.value === null ? 0.25 : 0.9));
-    g.append('text').attr('class', 'vlabel').attr('x', (r) => x(r.value ?? 0) + 6).attr('y', 26).text((r) => (r.value === null ? 'n/a' : o.fmt(r.value)) + (r.sub ? '  ·  ' + r.sub : ''));
+    g.append('text').attr('class', 'vlabel').attr('x', (r) => x(r.value ?? 0) + 6).attr('y', 26).text((r) => (below ? val(r) : full(r)));
+    if (below) g.append('text').attr('class', 'atitle').attr('x', 0).attr('y', 42).text((r) => r.sub || '');
     g.append('rect').attr('width', W).attr('height', rh).style('fill', 'transparent').on('pointerenter pointermove', (ev, r) => t.show(ev, (tp) => { tp.append('b').text(r.label); (r.tip || [[o.name || 'Value', o.fmt(r.value)]]).forEach(([a, b]) => t.row(tp, a, b)); })).on('pointerleave', t.hide);
     if (o.ref) { svg.append('line').attr('class', 'ref').attr('x1', x(o.ref)).attr('x2', x(o.ref)).attr('y1', 12).attr('y2', H - 16); svg.append('text').attr('class', 'atitle').attr('x', Math.min(x(o.ref) + 4, W - 140)).attr('y', H - 3).text(o.refLabel); }
   };
@@ -92,14 +96,16 @@ window.C = (() => {
   // vertical grouped or stacked bars
   const gbar = (el, rows, o) => {
     el.replaceChildren(); legend(el, o.series.map((s, i) => ({label: s.label, color: s.color || col(i)})));
-    const W = W0(el), H = o.h || 260, m = {l: 54, r: 10, t: 10, b: o.rot ? 70 : 40};
+    const W = W0(el), names = rows.map((r) => (o.xfmt || ((d) => d))(r[o.cat])), long = d3.max(names, tw) || 0;
+    const rot = long + 8 > (W - 72) / Math.max(1, rows.length); // too wide to sit side by side
+    const m = {l: rot ? Math.max(62, Math.ceil(tw(names[0]) * 0.82 - (W - 72) / rows.length / 2) + 12) : 62, r: 10, t: 10, b: rot ? Math.ceil(long * 0.58) + 24 : 34}, H = H0(el, (o.h || 270) + (rot ? Math.max(0, m.b - 70) : 0));
     const svg = d3.select(el).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', o.aria);
     const x = d3.scaleBand().domain(rows.map((r) => r[o.cat])).range([m.l, W - m.r]).padding(0.22);
     const mx = o.stacked ? d3.max(rows, (r) => d3.sum(o.series, (s) => r[s.key] || 0)) : d3.max(rows, (r) => d3.max(o.series, (s) => r[s.key] || 0));
     const y = d3.scaleLinear().domain([0, mx || 1]).nice(4).range([H - m.b, m.t]);
     svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(W - m.l - m.r)).tickFormat(o.tick || G.f.short)).call(axisStyle);
     const xa = svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickFormat(o.xfmt || ((d) => d))).call(axisStyle);
-    if (o.rot) xa.selectAll('text').attr('transform', 'rotate(-35)').attr('text-anchor', 'end').attr('dx', '-0.4em').attr('dy', '0.5em');
+    if (rot) xa.selectAll('text').attr('transform', 'rotate(-35)').attr('text-anchor', 'end').attr('dx', '-0.4em').attr('dy', '0.5em');
     if (o.yl) svg.append('text').attr('class', 'atitle').attr('transform', `translate(12,${(H - m.b + m.t) / 2}) rotate(-90)`).attr('text-anchor', 'middle').text(o.yl);
     const n = o.series.length, bw = o.stacked ? x.bandwidth() : x.bandwidth() / n;
     rows.forEach((r) => { let acc = 0; o.series.forEach((s, i) => { const v = r[s.key] || 0;
@@ -149,15 +155,15 @@ window.C = (() => {
     svg.append('g').selectAll('text').data(ys).join('text').attr('x', 0).attr('y', (_, i) => mt + i * ch + ch / 2 + 4).text(o.yfmt || ((d) => d));
     const t = tipper(el, W);
     svg.append('g').selectAll('rect').data(rows).join('rect').attr('class', 'cell').attr('rx', 4).attr('x', (r) => ml + r[o.x] * cw + 1).attr('y', (r) => mt + ys.indexOf(r[o.y]) * ch + 1).attr('width', Math.max(1, cw - 2)).attr('height', ch - 2)
-      .style('fill', o.color || col(0)).style('fill-opacity', (r) => (G.nn(r[o.v]) ? 0 : 0.08 + (0.92 * r[o.v]) / mx))
+      .style('fill', o.color || col(0)).style('fill-opacity', (r) => (G.nn(r[o.v]) ? 0 : 0.08 + (0.7 * r[o.v]) / mx))
       .on('pointerenter pointermove', (ev, r) => t.show(ev, (tp) => { tp.append('b').text((o.yfmt || ((d) => d))(r[o.y]) + ' · ' + G.f.hr(r[o.x])); (o.tip || []).forEach(([k, lab, f]) => t.row(tp, lab, f(r[k]))); })).on('pointerleave', t.hide);
     if (cw >= 34) svg.append('g').selectAll('text').data(rows.filter((r) => !G.nn(r[o.v]))).join('text').attr('x', (r) => ml + r[o.x] * cw + cw / 2).attr('y', (r) => mt + ys.indexOf(r[o.y]) * ch + ch / 2 + 4)
-      .attr('text-anchor', 'middle').style('fill', (r) => (r[o.v] / mx > 0.55 ? 'var(--color-bg)' : 'var(--color-fg)')).text((r) => G.f.short(r[o.v]));
+      .attr('text-anchor', 'middle').style('fill', 'var(--color-fg)').text((r) => G.f.short(r[o.v]));
   };
 
   const scatter = (el, rows, o) => {
     el.replaceChildren(); if (o.legend) legend(el, o.legend);
-    const W = W0(el), H = o.h || 300, m = {l: 62, r: 14, t: 10, b: 40};
+    const W = W0(el), H = H0(el, o.h || 380), m = {l: 66, r: 44, t: 10, b: 40};
     const x = d3.scaleLinear().domain([0, (d3.max(rows, (r) => r[o.x]) || 1) * 1.1]).nice().range([m.l, W - m.r]);
     const y = d3.scaleLinear().domain([0, (d3.max(rows, (r) => r[o.y]) || 1) * 1.08]).nice().range([H - m.b, m.t]);
     const rr = d3.scaleSqrt().domain([0, d3.max(rows, (r) => r[o.r]) || 1]).range([3, 20]);
@@ -191,9 +197,9 @@ window.C = (() => {
     const svg = d3.select(el).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', o.aria);
     const t = tipper(el, W);
     const g = svg.selectAll('g').data(cells).join('g').attr('transform', (c) => `translate(${4 + c.c * cs},${4 + c.r * cs})`);
-    g.append('rect').attr('class', 'cell').attr('width', cs - 4).attr('height', cs - 4).attr('rx', 8).style('fill', col(0)).style('fill-opacity', (c) => 0.1 + (0.9 * c.value) / mx).style('stroke', 'var(--color-border-line)');
-    g.append('text').attr('x', (cs - 4) / 2).attr('y', (cs - 4) / 2 - 2).attr('text-anchor', 'middle').attr('class', 'tcode').style('fill', (c) => (c.value / mx > 0.55 ? 'var(--color-bg)' : 'var(--color-fg)')).text((c) => c.code);
-    if (cs >= 44) g.append('text').attr('x', (cs - 4) / 2).attr('y', (cs - 4) / 2 + 12).attr('text-anchor', 'middle').style('fill', (c) => (c.value / mx > 0.55 ? 'var(--color-bg)' : 'var(--color-fg)')).text((c) => o.short(c.value));
+    g.append('rect').attr('class', 'cell').attr('width', cs - 4).attr('height', cs - 4).attr('rx', 8).style('fill', col(0)).style('fill-opacity', (c) => 0.1 + (0.68 * c.value) / mx).style('stroke', 'var(--color-border-line)');
+    g.append('text').attr('x', (cs - 4) / 2).attr('y', (cs - 4) / 2 - 2).attr('text-anchor', 'middle').attr('class', 'tcode').style('fill', 'var(--color-fg)').text((c) => c.code);
+    if (cs >= 44) g.append('text').attr('x', (cs - 4) / 2).attr('y', (cs - 4) / 2 + 12).attr('text-anchor', 'middle').style('fill', 'var(--color-fg)').text((c) => o.short(c.value));
     g.on('pointerenter pointermove', (ev, c) => t.show(ev, (tp) => { tp.append('b').text(c.names.join(' / ')); (o.tip || []).forEach(([k, lab, f]) => t.row(tp, lab, f(d3.sum(c.rows, (r) => r[k] || 0)))); })).on('pointerleave', t.hide);
     if (miss.length) { const p = document.createElement('p'); p.className = 'note'; p.textContent = 'Not on the map: ' + miss.map((r) => r.region + ' (' + o.fmt(r.value) + ')').join(', ') + '.'; el.append(p); }
   };
@@ -219,9 +225,7 @@ window.C = (() => {
   // sortable table body
   window.TS = window.TS || {};
   const table = (tb, rows, cols, id, keyFn) => {
-    const s = window.TS[id] || {k: cols.find((c) => c[2] === 'sortdef')?.[0], d: -1};
-    const v = (r) => r[s.k];
-    const data = s.k ? [...rows].sort((a, b) => { const x = v(a), y = v(b); if (G.nn(x) || x === '') return 1; if (G.nn(y) || y === '') return -1; return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * s.d; }) : rows;
+    const data = sorted(rows, id, cols);
     tb.replaceChildren(...data.map((r) => {
       const tr = document.createElement('tr'); if (keyFn) tr.dataset.key = keyFn(r);
       for (const [k, kind] of cols) { const td = document.createElement('td'); const x = r[k];
@@ -230,6 +234,8 @@ window.C = (() => {
         tr.append(td); }
       return tr; }));
   };
+  const sorted = (rows, id, cols) => { const s = window.TS[id] || {k: cols.find((c) => c[2] === 'sortdef')?.[0], d: -1}; const v = (r) => r[s.k];
+    return s.k ? [...rows].sort((a, b) => { const x = v(a), y = v(b); if (G.nn(x) || x === '') return 1; if (G.nn(y) || y === '') return -1; return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * s.d; }) : rows; };
   const msgRow = (tb, n, text) => { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = n; td.className = 'l na'; td.textContent = text; tr.append(td); tb.replaceChildren(tr); };
-  return {state, na, legend, ts, hbar, gbar, donut, funnel, heat, scatter, tiles, leader, table, msgRow, col, reduce};
+  return {state, na, legend, ts, hbar, gbar, donut, funnel, heat, scatter, tiles, leader, table, sorted, msgRow, col, reduce};
 })();

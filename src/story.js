@@ -119,7 +119,8 @@ dash.calc('rules_d', {
 });
 dash.draw('rules', (el) => {
   const d = dash.data(el.dataset.k); if (!C.state(el, d.status, !d.data.length)) return;
-  el.replaceChildren(...d.data.map((r) => { const c = document.createElement('div'); c.className = 'rule ' + r.kind; c.dataset.key = r.id;
+  const real = d.data.filter((r) => r.kind !== 'flat'); // the dashboard's short list leaves out notes that need no action
+  el.replaceChildren(...(el.dataset.max ? (real.length ? real : [{id: 'none', kind: 'good', title: 'Nothing needs attention', text: 'No rule is crossed in this selection.', rule: 'thresholds are under “How every number is calculated”.'}]).slice(0, +el.dataset.max) : d.data).map((r) => { const c = document.createElement('div'); c.className = 'rule ' + r.kind; c.dataset.key = r.id;
     const h = document.createElement('b'); h.textContent = r.title; const t = document.createElement('p'); t.textContent = r.text; const s = document.createElement('small'); s.textContent = 'Rule: ' + r.rule; c.append(h, t, s); return c; }));
 });
 

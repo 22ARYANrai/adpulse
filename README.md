@@ -14,10 +14,12 @@ More: [Engagement](docs/img/engagement.jpg) · [Delivery](docs/img/delivery.jpg)
 
 ## What it does
 
+- **Starts with what to do.** Each dashboard lists up to three suggestions (scale, review, check after install, cheaper placements…), each showing the rule and the numbers behind it.
 - **Three lenses, two formats.** Performance & Clicks, Engagement and Delivery, each as a dashboard and as a 10-section story — six templates from one set of numbers.
 - **Funnel to revenue.** Spend → impressions → link clicks → installs → trials → purchases, with cost per trial, cost per purchase, ROAS and trial → purchase rate.
 - **Filters that behave.** Date presets and custom ranges, multi-select campaign / ad set / ad lists that stay open while you pick, one chip per filter, comparison to the previous period, attribution window.
 - **Ads compared fairly.** The same creative running in several campaigns is combined by name (with a per-campaign toggle), ranked, and labelled *Better / Watch / Worse* by rules whose thresholds you can edit.
+- **Made to be shared.** The view, dates, filters and thresholds live in the address, so *Copy link* sends exactly what you see. Tables download as CSV with every column and raw numbers.
 - **Breakdowns.** Placement, device, age × gender, region, country, hour of day, reactions; a free "explore" panel for any breakdown and grain.
 - **Every number explains itself.** Each card carries a *Meta* or *Calculated* tag and a definition popover; a built-in panel lists all 44 metrics ([docs/METRICS.md](docs/METRICS.md)).
 
@@ -51,14 +53,14 @@ npm start            # serves the folder at http://localhost:8080 (or just open 
 
 ## Test it
 
-53 tests across three layers:
+63 tests across three layers:
 
 ```bash
 npm install
 npm test             # all
 npm run test:unit         # helpers, loaders, formulas, formats, thresholds (Node)
 npm run test:integration  # answers → loaders → calcs → DOM in jsdom; Meta shapes; demo data consistency
-npm run test:e2e          # real headless Chrome: filters, popovers stay on screen, keyboard, mobile, reduced motion
+npm run test:e2e          # real headless Chrome: filters, shared links, CSV, keyboard, clipped labels at 3 widths, WCAG A/AA checks (axe)
 ```
 
 E2E tests use Chrome at `/usr/bin/google-chrome`, or the path in the `CHROME` environment variable. CI runs everything on each push ([.github/workflows/test.yml](.github/workflows/test.yml)); `npm run screenshots` refreshes the images above.
@@ -73,4 +75,4 @@ Vanilla JS · d3 v7 · CSS glassmorphism with light/dark tokens · Node test run
 
 ## License
 
-MIT — see [LICENSE](LICENSE). d3 is © Mike Bostock, ISC licence ([lib/d3-LICENSE](lib/d3-LICENSE)).
+MIT — see [LICENSE](LICENSE). d3 is © Mike Bostock, ISC licence ([lib/d3-LICENSE](lib/d3-LICENSE)). Inter and Source Serif 4 are under the SIL Open Font License ([lib/fonts](lib/fonts)).

@@ -1,6 +1,6 @@
 # Architecture
 
-No framework and no build step: one HTML page, a ~70-line reactive runtime, and plain scripts. d3 is the only library.
+No framework and no build step: one HTML page, a ~70-line reactive runtime, and plain scripts. d3 is the only library; the two fonts are bundled in `lib/fonts`, so the page makes no third-party requests.
 
 ```
 index.html          markup, styles (light + dark tokens), script tags
@@ -40,6 +40,10 @@ Changing a filter that doesn't need new data (campaign, ad, a threshold) only re
 | `dash.draw(name, fn)` | Render function for `[data-draw=name]` elements. |
 | `dash.data(id)` | `{status: 'loading' \| 'ok' \| 'error', data}` |
 | `dash.errors` | Every loader, calc or draw error (tests assert it stays empty). |
+
+## Shareable links
+
+`ui.js` writes every non-default setting to the address hash after each `setParams` and reads it back on load. Presets are stored by name (`range=l7`), so a shared "last 7 days" stays current; custom dates are stored as dates. Values are checked against the page's own controls, and anything unknown is ignored.
 
 ## Plugging in real data
 

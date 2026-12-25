@@ -142,6 +142,24 @@ test('demo data: same dates give the same answers, and the levels add up', async
   assert.ok(acct.reach < sum(camps, 'reach'), 'account reach is de-duplicated, so below the campaigns’ sum');
   assert.deepEqual([...w.dash.errors], []);
 });
+test('demo data: breakdowns differ from each other but keep the account’s totals', async () => {
+  const w = await page({answers: null}); const rows = w.dash.data('bd_place').data, acct = w.dash.data('acct').data[0];
+  const g = w.G.group(rows, (r) => r.platform + r.placement).filter((x) => x.installs > 100); const cpi = g.map((x) => x.cpi);
+  assert.ok(Math.max(...cpi) > 1.3 * Math.min(...cpi), 'placements have different costs per install');
+  for (const k of ['spend', 'installs', 'link_clicks']) { const s = rows.reduce((a, r) => a + (r[k] || 0), 0); assert.ok(Math.abs(s / acct[k] - 1) < 0.06, k + ' by placement is within 6% of the account: ' + s + ' vs ' + acct[k]); }
+});
+test('what needs attention: at most three suggestions with their rules, and none of the “nothing to do” notes', async () => {
+  const w = await page({answers: null});
+  for (const k of ['rules_p', 'rules_e', 'rules_d']) { const el = w.document.querySelector('.attn [data-k="' + k + '"]'); const rs = [...el.querySelectorAll('.rule')];
+    assert.ok(rs.length >= 1 && rs.length <= 3, k); for (const r of rs) { assert.match(r.textContent, /Rule: /); assert.ok(!r.classList.contains('flat'), k); } }
+});
+test('CSV: every column, the sort and search on screen, blanks for n/a, and names can’t run as formulas', async () => {
+  const w = await page(); const lines = () => w.tableCsv('ads').split('\r\n');
+  const head = lines()[0].split(','); assert.equal(head[0], 'name'); assert.ok(head.includes('roas'));
+  assert.equal(lines().length - 1, w.document.querySelectorAll('tbody[data-t="ads"] tr').length, 'same rows as the table');
+  assert.ok(!w.tableCsv('ads').includes('n/a'));
+  const row = w.dash.data('fads').data[0]; row.name = '=HYPERLINK("x","y")'; assert.ok(w.tableCsv('ads').includes('"\'=HYPERLINK(""x"",""y"")"'));
+});
 test('demo data reacts to the date range and the attribution window', async () => {
   const w = await page({answers: null}); const spend = () => w.dash.data('kpi').data[0].spend; const res = () => w.dash.data('camps').data.reduce((s, c) => s + (c.results || 0), 0);
   const s0 = spend(), r0 = res(), T = w.DEMO.today();

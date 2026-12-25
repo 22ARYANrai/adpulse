@@ -174,12 +174,21 @@ const TBL = {
   place: {src: 'fplace', group: (r) => r.platform + ' › ' + r.placement, cols: [['key', 'l'], ['spend', 'inr', 'sortdef'], ['impressions', 'int'], ['cpm', 'inr2'], ['link_clicks', 'int'], ['ctr_link', 'pct2'], ['installs', 'int'], ['cpi', 'inr2'], ['trials', 'int'], ['trial_cac', 'inr'], ['engagement', 'int'], ['er', 'pct2']], key: (r) => r.key},
   budget: {src: 'budget', cols: [['name', 'l'], ['level', 'l'], ['status', 'l'], ['daily_budget', 'inr'], ['lifetime_budget', 'inr'], ['days', 'int'], ['planned', 'inr'], ['spend', 'inr', 'sortdef'], ['utilisation', 'pct']], key: (r) => r.id},
 };
+const tblRows = (id) => {
+  const t = TBL[id], d = dash.data(t.src).data; const rows = t.group ? G.group(d, t.group).map(({rows: _r, ...x}) => x) : d;
+  const q = String(dash.params()['tq_' + id] || '').toLowerCase();
+  return q ? rows.filter((r) => t.cols.some(([k, kind]) => kind === 'l' && String(r[k] || '').toLowerCase().includes(q))) : rows;
+};
+// CSV of a table as filtered, searched and sorted on screen: every column, raw numbers, blank where Meta reported nothing
+window.tableCsv = (id) => {
+  const t = TBL[id];
+  const cell = (v) => { if (G.nn(v)) return ''; let s = String(v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }; // a leading = + - @ in a name must not run as a formula
+  return [t.cols.map(([k]) => k), ...C.sorted(tblRows(id), id, t.cols).map((r) => t.cols.map(([k]) => r[k]))].map((r) => r.map(cell).join(',')).join('\r\n');
+};
 dash.draw('tbl', (tb) => {
   const t = TBL[tb.dataset.t]; const d = dash.data(t.src);
   if (d.status !== 'ok') { C.msgRow(tb, t.cols.length, d.status === 'loading' ? 'Loading from Meta Ads…' : 'Couldn’t load this from Meta Ads.'); return; }
-  let rows = t.group ? G.group(d.data, t.group).map(({rows: _r, ...x}) => x) : d.data;
-  const q = String(dash.params()['tq_' + tb.dataset.t] || '').toLowerCase();
-  if (q) rows = rows.filter((r) => t.cols.some(([k, kind]) => kind === 'l' && String(r[k] || '').toLowerCase().includes(q)));
+  const rows = tblRows(tb.dataset.t);
   if (!rows.length) { C.msgRow(tb, t.cols.length, 'No rows match.'); return; }
   C.table(tb, rows, t.cols, tb.dataset.t, t.key);
 });

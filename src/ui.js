@@ -1,7 +1,35 @@
 // ===== ui.js — template switcher, global filters, explorer controls, expand, scroll reveal =====
 const P = () => dash.params();
 const $$ = (sel) => document.querySelectorAll(sel);
+const GRAIN = {day: '1', week: '7', month: 'monthly', quarter: 'monthly'};
 const LABEL = {campaign: 'Campaign', adset: 'Ad set', ad: 'Ad', objective: 'Objective', cstatus: 'Campaign status', dstatus: 'Delivery status', format: 'Creative format', platform: 'Platform', placement: 'Placement', device: 'Device', age: 'Age', gender: 'Gender', country: 'Country', region: 'Region'};
+
+// ---- shareable links: the view and filters live in the address (#tpl=eng-d&campaign=…) ----
+const URL_ONE = {attr: '#f-attr', cmp: '#f-cmp', tgrain: '#f-grain', heat: '#f-heat', x_level: '.x-level', x_grain: '.x-grain', x_metric: '.x-metric'}; // values must be one of the control's options
+const URL_DEF = {attr: 'default', cmp: 'on', tgrain: 'day', heat: 'spend', x_level: 'campaign', x_grain: 'all_days', x_metric: 'spend', adg: 'name', tpl: 'perf-d'};
+const isDate = (s) => /^\d{4}-\d\d-\d\d$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
+const readUrl = () => {
+  const h = location.hash.slice(1); if (!h.includes('=')) return; const q = new URLSearchParams(h), o = {};
+  for (const [k, sel] of Object.entries(URL_ONE)) { const el = document.querySelector(sel); if (q.has(k) && el && [...el.options].some((x) => x.value === q.get(k))) o[k] = q.get(k); }
+  for (const k of Object.keys(LABEL)) if (q.has(k)) o[k] = q.getAll(k).slice(0, 200);
+  for (const k of Object.keys(window.THD)) { const v = Number(q.get(k)); if (q.get(k) && Number.isFinite(v) && v >= 0) o[k] = v; }
+  const bd = q.getAll('x_bd').filter((b) => [...$$('.x-bd')].some((x) => x.dataset.bd === b)); if (bd.length) o.x_bd = bd;
+  if (q.get('adg') === 'id') o.adg = 'id';
+  if (/^(perf|eng|del)-[ds]$/.test(q.get('tpl') || '')) o.tpl = q.get('tpl');
+  if (o.tgrain) o.grain = GRAIN[o.tgrain];
+  const r = q.get('range'); let d = PRESET[r] ? PRESET[r]() : [q.get('since') || '', q.get('until') || ''];
+  if (isDate(d[0]) && isDate(d[1]) && d[0] <= d[1] && d[1] <= G.today() && G.days(...d) <= 400) [o.since, o.until] = d;
+  dash.setParams(o);
+};
+const writeUrl = () => {
+  const p = P(), q = new URLSearchParams(), [s, u] = G.range(), hit = Object.keys(PRESET).find((k) => PRESET[k]().join('|') === s + '|' + u);
+  if (!hit) { q.set('since', s); q.set('until', u); } else if (hit !== 'l30') q.set('range', hit);
+  for (const [k, d] of Object.entries(URL_DEF)) if (p[k] && p[k] !== d) q.set(k, p[k]);
+  for (const k of Object.keys(LABEL)) for (const v of G.sel(p, k)) q.append(k, v);
+  for (const [k, d] of Object.entries(window.THD)) if (p[k] !== undefined && p[k] !== d) q.set(k, p[k]);
+  const bd = [].concat(p.x_bd || []); if (bd.join() !== 'publisher_platform') bd.forEach((b) => q.append('x_bd', b));
+  try { history.replaceState(null, '', location.pathname + location.search + (q.size ? '#' + q : '')); } catch { /* embedded page without history access */ }
+};
 
 // ---- dates: presets, custom range, previous period of equal length ----
 const setRange = (s, u) => {
@@ -17,6 +45,7 @@ const syncDates = () => {
   const hit = Object.keys(PRESET).find((k) => PRESET[k]().join('|') === s + '|' + u);
   $$('#d-preset').forEach((el) => { el.value = hit || 'custom'; });
 };
+readUrl();
 { const [s, u] = G.range(); const n = G.days(s, u); if (P().psince !== G.addDays(s, -n) || P().puntil !== G.addDays(s, -1)) dash.setParams({psince: G.addDays(s, -n), puntil: G.addDays(s, -1)}); }
 syncDates();
 $$('#d-preset').forEach((el) => el.addEventListener('change', () => { if (PRESET[el.value]) setRange(...PRESET[el.value]()); }));
@@ -26,7 +55,6 @@ for (const id of ['d-since', 'd-until']) $$('#' + id).forEach((el) => {
 });
 
 // ---- simple selects bound to params ----
-const GRAIN = {day: '1', week: '7', month: 'monthly', quarter: 'monthly'};
 const SIMPLE = [['f-grain', 'tgrain', 'day'], ['f-attr', 'attr', 'default'], ['f-cmp', 'cmp', 'on'], ['f-heat', 'heat', 'spend']];
 const syncSimple = () => { for (const [id, k, d] of SIMPLE) $$('#' + id).forEach((el) => { el.value = P()[k] || d; }); };
 syncSimple();
@@ -65,8 +93,9 @@ dash.draw('opt', (box) => {
   for (const v of cur) if (!seen.has(v)) seen.set(v, optLabel(k, v));
   const opts = [...seen].sort((a, b) => String(a[1]).localeCompare(String(b[1])));
   const set = (vals) => dash.setParams({[k]: vals.length ? vals : null});
-  const sum = document.createElement('summary'); sum.setAttribute('aria-label', (LABEL[k] || k) + ' filter');
+  const sum = document.createElement('summary');
   sum.textContent = !cur.length ? 'All' : cur.length === 1 ? String(seen.get(cur[0]) || '').split(' · ')[0] : cur.length + ' selected';
+  sum.setAttribute('aria-label', (LABEL[k] || k) + ' filter: ' + sum.textContent); // the spoken name includes the current choice
   box.open = MS.open.has(k);
   const pop = document.createElement('div'); pop.className = 'ms-pop';
   if (d.status === 'loading') { pop.textContent = 'Loading…'; box.replaceChildren(sum, pop); placePop(box); return; }
@@ -103,7 +132,7 @@ $$('[data-cols]').forEach((b) => b.addEventListener('click', () => { const key =
   $$('[data-cols]').forEach((x) => { const on = x.dataset.cols === b.dataset.cols; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); }); }));
 // ---- light / dark: light unless the visitor switches ----
 const isDark = () => document.documentElement.dataset.theme === 'dark';
-const syncTheme = () => $$('#theme').forEach((b) => { b.setAttribute('aria-pressed', String(isDark())); b.textContent = isDark() ? '☀ Light' : '☾ Dark'; });
+const syncTheme = () => $$('#theme').forEach((b) => { b.setAttribute('aria-label', isDark() ? 'Light mode' : 'Dark mode'); b.textContent = isDark() ? '☀ Light' : '☾ Dark'; });
 $$('#theme').forEach((b) => b.addEventListener('click', () => {
   const t = isDark() ? 'light' : 'dark'; document.documentElement.dataset.theme = t; syncTheme();
   try { sessionStorage.setItem('theme', t); } catch { /* storage blocked: the switch still works */ }
@@ -136,11 +165,13 @@ dash.draw('fsum', (el) => {
   el.replaceChildren(t, b);
 });
 const FOLD = {manual: false, at: 0};
+// on phones the filters start folded, so the numbers come first
+const small = () => window.innerWidth <= 760; if (small()) $$('#filters').forEach((b) => b.classList.add('folded'));
 window.addEventListener('scroll', () => {
   const bar = document.getElementById('filters'); if (!bar || bar.querySelector('details.ms[open]')) return; // never fold while a list is open
   const y = window.scrollY; let f = bar.classList.contains('folded');
   if (FOLD.manual) { if (Math.abs(y - FOLD.at) > 240) FOLD.manual = false; else return; }
-  if (!f && y > 420) f = true; else if (f && y < 120) f = false; else return;
+  if (!f && y > 420) f = true; else if (f && y < 120 && !small()) f = false; else return;
   bar.classList.toggle('folded', f); dash.draw('fsum');
 }, {passive: true});
 dash.draw('scopenote', (el) => {
@@ -163,7 +194,7 @@ const TPL = ['perf-d', 'eng-d', 'del-d', 'perf-s', 'eng-s', 'del-s'];
 const showTpl = () => {
   const t = TPL.includes(P().tpl) ? P().tpl : 'perf-d';
   $$('section.tpl').forEach((s) => { s.hidden = s.id !== 't-' + t; });
-  $$('[data-view]').forEach((b) => b.classList.toggle('on', t.endsWith(b.dataset.view)));
+  $$('[data-view]').forEach((b) => { b.classList.toggle('on', t.endsWith(b.dataset.view)); b.setAttribute('aria-pressed', String(t.endsWith(b.dataset.view))); });
   $$('[data-tpl]').forEach((b) => { b.classList.toggle('on', t.startsWith(b.dataset.tpl)); b.setAttribute('aria-pressed', String(t.startsWith(b.dataset.tpl))); });
   $$('.only-dash').forEach((x) => { x.hidden = !t.endsWith('-d'); });
 };
@@ -181,6 +212,10 @@ $$('table[data-sortable] th[data-sort]').forEach((th) => th.addEventListener('cl
   th.closest('table').querySelectorAll('th[data-sort]').forEach((h) => h.setAttribute('aria-sort', h === th ? (window.TS[id].d > 0 ? 'ascending' : 'descending') : 'none'));
   dash.draw('tbl');
 }));
+$$('table[data-sortable] th[data-sort]').forEach((th) => { th.tabIndex = 0; th.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); th.click(); } }); });
+$$('.tw').forEach((t) => { t.tabIndex = 0; t.setAttribute('role', 'region'); t.setAttribute('aria-label', (t.closest('.card')?.querySelector('h3')?.textContent || 'Table') + ', scrollable'); }); // keyboard users can scroll it
+$$('[data-csv]').forEach((b) => b.addEventListener('click', () => { const [s, u] = G.range(), a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + window.tableCsv(b.dataset.csv)], {type: 'text/csv;charset=utf-8'})); a.download = 'adpulse-' + b.dataset.csv + '-' + s + '-to-' + u + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }));
 const THR = window.THD; // every rule threshold, defaults from core.js
 for (const k of Object.keys(THR)) $$('#t-' + k).forEach((el) => { el.value = P()[k] ?? THR[k]; el.addEventListener('change', () => { const v = Number(el.value); if (el.value !== '' && Number.isFinite(v) && v >= 0) dash.setParams({[k]: v}); else el.value = P()[k] ?? THR[k]; }); });
 $$('.xbtn').forEach((b) => b.addEventListener('click', () => { const c = b.closest('.card'); c.classList.toggle('xl'); b.setAttribute('aria-pressed', String(c.classList.contains('xl'))); b.setAttribute('aria-label', c.classList.contains('xl') ? 'Collapse chart' : 'Expand chart'); dash.draw('ch'); dash.draw('xp'); }));
@@ -219,3 +254,12 @@ window.revealScan = () => {
 };
 revealScan();
 window.addEventListener('beforeprint', () => $$('.sx').forEach((s) => s.classList.add('in')));
+
+// ---- keep the address in step with the page; Copy link shares exactly this view ----
+{ const set = dash.setParams; dash.setParams = (o) => { const r = set(o); writeUrl(); return r; }; }
+window.addEventListener('hashchange', () => location.reload()); // a link pasted into an open tab
+$$('#share').forEach((b) => b.addEventListener('click', async () => { writeUrl(); let ok = true; try { await navigator.clipboard.writeText(location.href); } catch { ok = false; }
+  b.textContent = ok ? 'Copied ✓' : 'Copy it from the address bar'; setTimeout(() => { b.textContent = 'Copy link'; }, 2000); }));
+
+// ---- charts are drawn to their card's width: redraw when that changes (rotating a phone, resizing) ----
+{ let w = window.innerWidth, t; window.addEventListener('resize', () => { if (window.innerWidth === w) return; w = window.innerWidth; clearTimeout(t); t = setTimeout(() => { dash.draw('ch'); dash.draw('xp'); }, 150); }); }

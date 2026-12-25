@@ -163,8 +163,8 @@ test('theme: opens light even on a dark system; the toggle switches it, a reload
   const bg = (p) => p.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const LIGHT = 'rgb(246, 245, 242)', DARK = 'rgb(18, 18, 22)';
   const p = await load(); assert.equal(await bg(p), LIGHT);
-  await p.click('#theme'); assert.equal(await bg(p), DARK); assert.equal(await p.getAttribute('#theme', 'aria-pressed'), 'true');
-  await p.reload(); await p.waitForSelector('html[data-ready="1"]'); assert.equal(await bg(p), DARK); assert.equal(await p.getAttribute('#theme', 'aria-pressed'), 'true');
+  await p.click('#theme'); assert.equal(await bg(p), DARK); assert.equal(await p.getAttribute('#theme', 'aria-label'), 'Light mode');
+  await p.reload(); await p.waitForSelector('html[data-ready="1"]'); assert.equal(await bg(p), DARK); assert.equal(await p.getAttribute('#theme', 'aria-label'), 'Light mode');
   const fresh = await load(); assert.equal(await bg(fresh), LIGHT);
   await p.click('#theme'); assert.equal(await bg(p), LIGHT);
   for (const width of [320, 390, 768, 1024, 1280, 1366, 1440, 1536, 1920, 2560]) {
@@ -173,6 +173,53 @@ test('theme: opens light even on a dark system; the toggle switches it, a reload
       return [...document.querySelectorAll('#top .live, #top h1, #top .muted, #top .seg')].filter((e) => { const b = e.getBoundingClientRect(); return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }).map((e) => e.className || e.tagName); });
     assert.deepEqual(hits, [], 'toggle overlaps nothing in the header at ' + width + 'px');
   }
+  await ctx.close();
+});
+
+// ---- layout, sharing and access, on demo data ----
+const INDEX = 'file://' + path.join(__dirname, '..', '..', 'index.html');
+const demo = async (ctx, hash = '') => { const p = await ctx.newPage(); await p.goto(INDEX + hash); await p.waitForSelector('html[data-ready="1"]'); return p; };
+const views = ['perf-d', 'eng-d', 'del-d', 'perf-s', 'eng-s', 'del-s'];
+for (const width of [390, 1024, 1440]) test('layout at ' + width + 'px: no chart label, button or field is cut off, in any view', async () => {
+  const ctx = await browser.newContext({viewport: {width, height: 900}, reducedMotion: 'reduce'}); const p = await demo(ctx);
+  for (const v of views) {
+    await p.click('[data-tpl="' + v.split('-')[0] + '"]'); await p.click('[data-view="' + v.slice(-1) + '"]'); await p.waitForTimeout(150);
+    const cut = await p.evaluate(() => { const out = [], vis = (e) => e.getClientRects().length > 0;
+      for (const c of document.querySelectorAll('.glass')) { if (!vis(c)) continue; const B = c.getBoundingClientRect();
+        for (const e of c.querySelectorAll('button, select, input, h3, p')) { if (!vis(e) || e.closest('.tw, .ms-pop')) continue; const r = e.getBoundingClientRect(); if (r.right > B.right + 1 || r.left < B.left - 1) out.push(e.textContent.slice(0, 30) || e.id); }
+        for (const s of c.querySelectorAll('svg')) { const S = s.getBoundingClientRect(); for (const e of s.querySelectorAll('text')) { const r = e.getBoundingClientRect(); if (r.width && (r.right > S.right + 2 || r.left < S.left - 2 || r.bottom > S.bottom + 3)) out.push(c.id + ': ' + e.textContent.slice(0, 30)); } } }
+      return out; });
+    assert.deepEqual(cut, [], v);
+  }
+  await ctx.close();
+});
+for (const dark of [false, true]) test('accessibility in ' + (dark ? 'dark' : 'light') + ' mode: no WCAG 2.1 A or AA failures that axe can detect, in any view', async () => {
+  const ctx = await browser.newContext({viewport: {width: 1280, height: 900}, reducedMotion: 'reduce'}); const p = await demo(ctx); if (dark) await p.click('#theme');
+  await p.addScriptTag({path: require.resolve('axe-core/axe.min.js')});
+  for (const v of views) {
+    await p.click('[data-tpl="' + v.split('-')[0] + '"]'); await p.click('[data-view="' + v.slice(-1) + '"]'); await p.waitForTimeout(100);
+    const bad = await p.evaluate(async () => (await axe.run(document, {runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']})).violations.map((x) => x.id + ': ' + x.nodes[0].target));
+    assert.deepEqual(bad, [], v);
+  }
+  await ctx.close();
+});
+test('shared link: view, dates, filters and thresholds open exactly as they were; bad values are ignored', async () => {
+  const ctx = await browser.newContext({viewport: {width: 1280, height: 900}}); const p = await demo(ctx);
+  await p.click('[data-tpl="del"]'); await p.selectOption('#d-preset', 'l7');
+  const id = await p.evaluate(() => dash.data('camps').data[0].id); await p.evaluate((c) => dash.setParams({campaign: [c], better: 0.6}), id);
+  const hash = new URL(p.url()).hash, spend = await txt(p, '#t-del-d [data-field="spend"]');
+  const q = await demo(ctx, hash); assert.equal(await q.locator('#t-del-d').isVisible(), true); assert.equal(await txt(q, '#t-del-d [data-field="spend"]'), spend);
+  assert.equal(await q.locator('#d-preset').inputValue(), 'l7'); assert.equal(await q.locator('.fchip').count(), 1); assert.equal(await q.locator('#t-better').inputValue(), '0.6');
+  const bad = await demo(ctx, '#tpl=nope&since=2026-99-99&until=x&attr=zzz&better=-4&x_bd=evil'); assert.equal(await bad.locator('#t-perf-d').isVisible(), true);
+  assert.equal(await bad.locator('#d-preset').inputValue(), 'l30'); assert.equal(await bad.locator('#f-attr').inputValue(), 'default'); assert.deepEqual(await bad.evaluate(() => [...dash.errors]), []);
+  await ctx.close();
+});
+test('download, keyboard sort and resize: the CSV saves, Enter sorts a column, charts follow the window', async () => {
+  const ctx = await browser.newContext({viewport: {width: 1280, height: 900}}); const p = await demo(ctx);
+  const [d] = await Promise.all([p.waitForEvent('download'), p.click('[data-csv="ads"]')]); assert.match(d.suggestedFilename(), /^adpulse-ads-\d{4}-\d\d-\d\d-to-\d{4}-\d\d-\d\d\.csv$/);
+  const th = p.locator('#ads-tw th[data-sort="roas"]'); await th.focus(); await p.keyboard.press('Enter'); assert.equal(await th.getAttribute('aria-sort'), 'descending');
+  await p.setViewportSize({width: 420, height: 900}); await p.waitForTimeout(500);
+  assert.ok(await p.evaluate(() => document.querySelector('#c-p_trend svg').getBoundingClientRect().right <= innerWidth), 'chart redrawn to the narrow width');
   await ctx.close();
 });
 

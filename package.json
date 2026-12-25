@@ -13,6 +13,7 @@
     "screenshots": "node tests/e2e/screenshots.js"
   },
   "devDependencies": {
+    "axe-core": "^4.10.0",
     "jsdom": "^24.1.0",
     "playwright-core": "^1.47.0"
   }
