@@ -6,7 +6,7 @@ A marketing analytics dashboard for a subscription app running Meta (Facebook/In
 
 ![Dashboard](docs/img/dashboard.png)
 
-| Story view | Dark mode |
+| Story view | Dark mode (toggle, top right) |
 |---|---|
 | ![Story](docs/img/story.png) | ![Dark](docs/img/dark.png) |
 
@@ -51,7 +51,7 @@ npm start            # serves the folder at http://localhost:8080 (or just open 
 
 ## Test it
 
-52 tests across three layers:
+53 tests across three layers:
 
 ```bash
 npm install

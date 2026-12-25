@@ -157,6 +157,21 @@ test('phone width: no sideways scrolling of the page itself', async () => {
   await shot(p, '06-phone'); await p.context().close();
 });
 
+test('theme: opens light even on a dark system; the toggle switches it, a reload keeps it, a fresh tab is light again', async () => {
+  const ctx = await browser.newContext({colorScheme: 'dark', viewport: {width: 390, height: 844}});
+  const load = async () => { const p = await ctx.newPage(); await p.goto('file://' + file); await p.waitForSelector('html[data-ready="1"]'); return p; };
+  const bg = (p) => p.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const LIGHT = 'rgb(246, 245, 242)', DARK = 'rgb(18, 18, 22)';
+  const p = await load(); assert.equal(await bg(p), LIGHT);
+  await p.click('#theme'); assert.equal(await bg(p), DARK); assert.equal(await p.getAttribute('#theme', 'aria-pressed'), 'true');
+  await p.reload(); await p.waitForSelector('html[data-ready="1"]'); assert.equal(await bg(p), DARK); assert.equal(await p.getAttribute('#theme', 'aria-pressed'), 'true');
+  const fresh = await load(); assert.equal(await bg(fresh), LIGHT);
+  await p.click('#theme'); assert.equal(await bg(p), LIGHT);
+  const a = await fresh.locator('#theme').boundingBox(), b = await fresh.locator('.live').boundingBox();
+  assert.ok(b.x + b.width <= a.x || b.y + b.height <= a.y || a.y + a.height <= b.y, 'toggle does not cover the demo badge on a phone');
+  await ctx.close();
+});
+
 // ---- the published page itself, on demo data ----
 test('index.html on demo data: loads with no errors, every template and both views draw', async () => {
   const ctx = await browser.newContext({viewport: {width: 1280, height: 900}}); const p = await ctx.newPage(); const errors = [];

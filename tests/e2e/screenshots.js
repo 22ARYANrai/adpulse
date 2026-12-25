@@ -4,8 +4,9 @@ const ROOT = path.join(__dirname, '..', '..'), OUT = path.join(ROOT, 'docs', 'im
 (async () => {
   const b = await chromium.launch({executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox']});
   const shot = async (name, {width = 1280, height = 900, dark = false, full = false, act} = {}) => {
-    const p = await b.newPage({viewport: {width, height}, colorScheme: dark ? 'dark' : 'light'});
+    const p = await b.newPage({viewport: {width, height}});
     await p.goto('file://' + path.join(ROOT, 'index.html')); await p.waitForSelector('html[data-ready="1"]');
+    if (dark) await p.click('#theme');
     if (act) await act(p);
     await p.waitForTimeout(600); await p.screenshot({path: path.join(OUT, name), fullPage: full}); await p.close();
   };

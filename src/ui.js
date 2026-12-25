@@ -101,6 +101,14 @@ syncAdg(); $$('[data-adg]').forEach((b) => b.addEventListener('click', () => { d
 // All ads: key columns (default) or every column
 $$('[data-cols]').forEach((b) => b.addEventListener('click', () => { const key = b.dataset.cols === 'key'; $$('#ads-tw').forEach((t) => t.classList.toggle('keycols', key));
   $$('[data-cols]').forEach((x) => { const on = x.dataset.cols === b.dataset.cols; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); }); }));
+// ---- light / dark: light unless the visitor switches ----
+const isDark = () => document.documentElement.dataset.theme === 'dark';
+const syncTheme = () => $$('#theme').forEach((b) => { b.setAttribute('aria-pressed', String(isDark())); b.textContent = isDark() ? '☀ Light' : '☾ Dark'; });
+$$('#theme').forEach((b) => b.addEventListener('click', () => {
+  const t = isDark() ? 'light' : 'dark'; document.documentElement.dataset.theme = t; syncTheme();
+  try { sessionStorage.setItem('theme', t); } catch { /* storage blocked: the switch still works */ }
+}));
+syncTheme();
 $$('#more').forEach((b) => b.addEventListener('click', () => { $$('#adv').forEach((a) => { a.hidden = !a.hidden; b.setAttribute('aria-expanded', String(!a.hidden)); }); }));
 $$('#clear').forEach((b) => b.addEventListener('click', () => dash.setParams(Object.fromEntries(Object.keys(LABEL).map((k) => [k, null])))));
 

@@ -6,14 +6,16 @@
 <title>AdPulse — Meta Ads performance dashboard (demo)</title>
 <meta name="description" content="A Meta Ads analytics dashboard and data story for app growth teams: trials, purchases, CAC, ROAS, engagement and delivery, with honest metric definitions. Demo data.">
 <meta property="og:title" content="AdPulse — Meta Ads performance dashboard"><meta property="og:description" content="Dashboards and scrollytelling stories for Meta Ads, with metric definitions and tests. Demo data."><meta property="og:image" content="docs/img/dashboard.png">
+<script>/* light on every fresh visit; a reload in the same tab keeps the visitor's choice */
+try { if (sessionStorage.getItem('theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch {}</script>
 <style>
 /* design tokens (the page only uses these variables) */
 :root { color-scheme: light; --color-fg: #1d1d1f; --color-fg-muted: #5f5f66; --color-bg: #f6f5f2; --color-panel: #ffffff; --color-ok: #1a7f37; --color-bad: #c62828; --color-warn: #b26a00; --color-accent: #3b5bdb;
 --cds-font-size-caption: 12.5px; --cds-font-size-body: 15px; --cds-font-size-heading: 20px; --cds-font-size-title: 26px; --cds-font-weight-medium: 600; --cds-gap-xs: 4px; --cds-gap-sm: 8px; --cds-gap-md: 16px; --cds-gap-lg: 28px;
 --cds-text-secondary: #5f5f66; --cds-chart-axis: #c8c8cc; --cds-chart-muted: #c8c8cc; --cds-chart-grid: rgb(0 0 0 / .07); --cds-surface-popover: #ffffff; --cds-border: #dcdce0; --cds-shadow-popover: 0 8px 24px rgb(0 0 0 / .18);
 --cds-ease-out: cubic-bezier(.2,.8,.2,1); --cds-dur-slow: .3s; --font-sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --font-serif: "Source Serif 4", Georgia, serif; }
-@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --color-fg: #ececef; --color-fg-muted: #a5a5ad; --color-bg: #121216; --color-panel: #1c1c22; --color-ok: #4ade80; --color-bad: #f87171; --color-warn: #fbbf24; --color-accent: #8fa2ff;
---cds-text-secondary: #a5a5ad; --cds-chart-axis: #4a4a52; --cds-chart-muted: #4a4a52; --cds-chart-grid: rgb(255 255 255 / .08); --cds-surface-popover: #24242b; --cds-border: #34343c; --cds-shadow-popover: 0 8px 24px rgb(0 0 0 / .5); } }
+:root[data-theme="dark"] { color-scheme: dark; --color-fg: #ececef; --color-fg-muted: #a5a5ad; --color-bg: #121216; --color-panel: #1c1c22; --color-ok: #4ade80; --color-bad: #f87171; --color-warn: #fbbf24; --color-accent: #8fa2ff;
+--cds-text-secondary: #a5a5ad; --cds-chart-axis: #4a4a52; --cds-chart-muted: #4a4a52; --cds-chart-grid: rgb(255 255 255 / .08); --cds-surface-popover: #24242b; --cds-border: #34343c; --cds-shadow-popover: 0 8px 24px rgb(0 0 0 / .5); }
 body { margin: 0; background: var(--color-bg); } .dash-skeleton { opacity: .5; }
 .repo { text-align: center; font: 13px var(--font-sans); color: var(--color-fg-muted); margin: 18px 0 6px; } .repo a { color: inherit; }
 </style>
@@ -39,6 +41,7 @@ box-shadow: 0 12px 32px -16px rgb(0 0 0 / .28), inset 0 1px 0 rgb(255 255 255 / 
 .gx .note { margin: var(--cds-gap-xs) 0 0; }
 .gx section { margin-top: var(--cds-gap-lg); }
 .hero { padding: clamp(16px, 3vw, 28px); display: grid; gap: var(--cds-gap-md); }
+.hero { position: relative; } #theme { position: absolute; z-index: 1; top: clamp(16px, 3vw, 28px); right: clamp(16px, 3vw, 28px); }
 .hero .top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--cds-gap-md); align-items: start; }
 .live { display: inline-flex; align-items: center; gap: 8px; font-size: var(--cds-font-size-caption); padding: 4px 10px; border-radius: 999px;
 border: 1px solid color-mix(in srgb, var(--color-ok) 45%, transparent); background: color-mix(in srgb, var(--color-ok) 12%, transparent); }
@@ -246,6 +249,7 @@ details li, details p { font-size: var(--cds-font-size-caption); line-height: 1.
 <body>
 <div class="gx">
 <header class="glass hero" id="top">
+<button class="chip" type="button" id="theme" aria-pressed="false" aria-label="Dark mode">☾ Dark</button>
 <div class="top">
 <div>
 <span class="live"><i></i>Demo data · fictional app “Notely”</span>
