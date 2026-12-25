@@ -167,8 +167,12 @@ test('theme: opens light even on a dark system; the toggle switches it, a reload
   await p.reload(); await p.waitForSelector('html[data-ready="1"]'); assert.equal(await bg(p), DARK); assert.equal(await p.getAttribute('#theme', 'aria-pressed'), 'true');
   const fresh = await load(); assert.equal(await bg(fresh), LIGHT);
   await p.click('#theme'); assert.equal(await bg(p), LIGHT);
-  const a = await fresh.locator('#theme').boundingBox(), b = await fresh.locator('.live').boundingBox();
-  assert.ok(b.x + b.width <= a.x || b.y + b.height <= a.y || a.y + a.height <= b.y, 'toggle does not cover the demo badge on a phone');
+  for (const width of [320, 390, 768, 1024, 1280, 1366, 1440, 1536, 1920, 2560]) {
+    await fresh.setViewportSize({width, height: 844});
+    const hits = await fresh.evaluate(() => { const a = document.querySelector('#theme').getBoundingClientRect();
+      return [...document.querySelectorAll('#top .live, #top h1, #top .muted, #top .seg')].filter((e) => { const b = e.getBoundingClientRect(); return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }).map((e) => e.className || e.tagName); });
+    assert.deepEqual(hits, [], 'toggle overlaps nothing in the header at ' + width + 'px');
+  }
   await ctx.close();
 });
 

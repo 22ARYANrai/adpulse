@@ -6,7 +6,7 @@ A marketing analytics dashboard for a subscription app running Meta (Facebook/In
 
 ![Dashboard](docs/img/dashboard.png)
 
-| Story view | Dark mode (toggle, top right) |
+| Story view | Dark mode (toggle in the header) |
 |---|---|
 | ![Story](docs/img/story.png) | ![Dark](docs/img/dark.png) |
 
