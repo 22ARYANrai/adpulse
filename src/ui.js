@@ -78,7 +78,7 @@ const OPT = {
 const optLabel = (k, v) => { const o = OPT[k], d = dash.data(o.src); const r = d.status === 'ok' && d.data.find((x) => String(o.v(x)) === v); return r ? o.l(r) : v; };
 // multi-select dropdown: <details> with one checkbox per value; an empty selection means All
 // a redraw (after every tick) must not close the list, clear its search or jump its scroll
-const MS = {open: new Set(), q: {}, top: {}};
+const MS = {q: {}, top: {}};
 // open a filter list to the left of its box when it would run off the right edge
 const placePop = (box) => { const pop = box.querySelector('.ms-pop'); if (!pop || !box.open) return; pop.style.left = ''; pop.style.right = '';
   const r = pop.getBoundingClientRect(), g = (box.closest('.gx') || document.body).getBoundingClientRect(); if (r.right > Math.min(window.innerWidth, g.right) - 8) { pop.style.left = 'auto'; pop.style.right = '0'; } };
@@ -87,7 +87,7 @@ dash.draw('opt', (box) => {
   let cur = G.sel(p, k);
   if (k === 'ad' && d.status === 'ok' && cur.some((v) => /^\d+$/.test(v))) { // older links saved ad IDs: switch them to ad names
     const nm = new Map(d.data.map((r) => [r.id, r.name])); const names = [...new Set(cur.map((v) => nm.get(v) || v))]; dash.setParams({ad: names}); return; }
-  if (!box.dataset.wired) { box.dataset.wired = '1'; box.addEventListener('toggle', () => { if (box.open) { MS.open.add(k); placePop(box); $$('details.ms[open]').forEach((x) => { if (x !== box) x.open = false; }); } else MS.open.delete(k); }); }
+  if (!box.dataset.wired) { box.dataset.wired = '1'; box.addEventListener('toggle', () => { if (box.open) { placePop(box); $$('details.ms[open]').forEach((x) => { if (x !== box) x.open = false; }); } }); }
   const seen = new Map(), cnt = new Map(); if (d.status === 'ok') for (const r of d.data) { const v = o.v(r); if (!v || (o.f && !o.f(r, p))) continue; const key = String(v); if (!seen.has(key)) seen.set(key, o.l(r)); if (o.count) { if (!cnt.has(key)) cnt.set(key, new Set()); cnt.get(key).add(r[o.count]); } }
   if (o.count) for (const [key, l] of seen) { const n = cnt.get(key).size; if (n > 1) seen.set(key, l + ' · ' + n + ' ' + o.unit[1]); }
   for (const v of cur) if (!seen.has(v)) seen.set(v, optLabel(k, v));
@@ -96,7 +96,6 @@ dash.draw('opt', (box) => {
   const sum = document.createElement('summary');
   sum.textContent = !cur.length ? 'All' : cur.length === 1 ? String(seen.get(cur[0]) || '').split(' · ')[0] : cur.length + ' selected';
   sum.setAttribute('aria-label', (LABEL[k] || k) + ' filter: ' + sum.textContent); // the spoken name includes the current choice
-  box.open = MS.open.has(k);
   const pop = document.createElement('div'); pop.className = 'ms-pop';
   if (d.status === 'loading') { pop.textContent = 'Loading…'; box.replaceChildren(sum, pop); placePop(box); return; }
   if (!opts.length) { pop.textContent = 'No values in this range.'; box.replaceChildren(sum, pop); placePop(box); return; }

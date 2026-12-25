@@ -46,6 +46,8 @@ test('multi-select: the list stays open while ticking several campaigns; Esc clo
   // the same by keyboard: focus stays on the ticked box, so the next one is a Tab away; Esc also closes an enlarged chart
   await p.click('#clear'); await p.focus('details[data-p="campaign"] summary'); await p.keyboard.press('Enter'); await items.nth(0).locator('input').focus();
   await p.keyboard.press('Space'); await p.keyboard.press('Tab'); await p.keyboard.press('Space'); assert.equal(await txt(p, 'details[data-p="campaign"] summary'), '2 selected'); await p.keyboard.press('Escape');
+  // a tick that lands before the browser's (late) toggle event must not close the list
+  await p.click('#clear'); assert.equal(await p.evaluate(() => { const d = document.querySelector('details[data-p="campaign"]'); d.open = true; d.querySelector('.ms-list input').click(); return d.open; }), true); await p.keyboard.press('Escape');
   await p.click('#c-p_trend .xbtn'); assert.equal(await p.locator('.card.xl').count(), 1); await p.keyboard.press('Escape'); assert.equal(await p.locator('.card.xl').count(), 0);
   await p.context().close();
 });
