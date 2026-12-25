@@ -119,7 +119,7 @@
     for (const b of bds) out = out.flatMap(([o, s]) => { const list = b === 'platform_position' ? SPLIT.platform_position[o.publisher_platform] || [['feed', 1]] : SPLIT[b]; return list.map(([v, w]) => [{...o, [b]: v}, s * w]); });
     return out;
   };
-  const HOURS = Array.from({length: 24}, (_, h) => 0.4 + Math.sin(((h - 6) / 24) * Math.PI * 2) * 0.25 + (h >= 19 && h <= 23 ? 0.45 : 0) + (h < 6 ? -0.25 : 0));
+  const HOURS = Array.from({length: 24}, (_, h) => 0.4 + Math.sin(((h - 6) / 24) * Math.PI * 2) * 0.25 + (h >= 19 && h <= 23 ? 0.45 : 0) + (h < 6 ? -0.1 : 0));
   const HSUM = HOURS.reduce((a, b) => a + b, 0);
 
   // ---- periods: whole range, days, weeks or months ----

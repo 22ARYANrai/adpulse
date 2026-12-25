@@ -136,6 +136,9 @@ test('demo data: same dates give the same answers, and the levels add up', async
   const camps = d('camps'), ads = d('ads'), acct = d('acct')[0];
   close(sum(camps, 'spend'), acct.spend, 1); close(sum(ads, 'spend'), acct.spend, 1);
   for (const k of ['impressions', 'installs', 'purchases', 'link_clicks']) assert.ok(Math.abs(sum(camps, k) - acct[k]) <= camps.length, k);
+  const hours = JSON.parse(JSON.parse(D.answers(p).hourly[0]).ad_entities).map((r) => +r.amount_spent.value);
+  assert.ok(Math.min(...hours) > 0, 'every hour spends something, never a negative amount: ' + Math.min(...hours));
+  assert.ok(Math.abs(hours.reduce((a, b) => a + b, 0) - acct.spend) < 5, 'the hours add up to the account spend');
   assert.ok(acct.reach < sum(camps, 'reach'), 'account reach is de-duplicated, so below the campaigns’ sum');
   assert.deepEqual([...w.dash.errors], []);
 });
